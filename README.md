@@ -21,3 +21,6 @@ Merdd is an independent STEM learning platform created by David for Nigerian hig
 ## Product scope
 
 Merdd provides a single workspace for research, study, practice, and STEM exploration. David is the sole creator.
+
+
+Mobile interface refinements are applied through the production build patch pipeline.
