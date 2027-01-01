@@ -152,8 +152,9 @@ change("modules/sync.js", lambda s: s.replace(", 'streak-day'", ""))
 def sw(s):
     for item in ["./streaks.css", "./certificates.css", "./modules/streaks.js",
                  "./modules/certificates.js", "./icons/lab-duo-mercy.png"]:
-        s = re.sub(r"['\\\"]" + re.escape(item) + r"['\\\"],?\\s*", "", s)
-    return re.sub(r"merdd-lab-shell-v\\d+", "merdd-lab-shell-v66", s)
+        s = s.replace("'" + item + "', ", "").replace("'" + item + "',", "")
+        s = s.replace('"' + item + '", ', "").replace('"' + item + '",', "")
+    return re.sub(r"merdd-lab-shell-v[0-9]+", "merdd-lab-shell-v66", s)
 change("sw.js", sw)
 change("access.css", lambda s: re.sub(r"\.profile-avatar-mercy\s*\{[^}]*\}\s*", "", s))
 
