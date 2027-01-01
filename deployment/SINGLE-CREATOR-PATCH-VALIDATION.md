@@ -1,0 +1,1 @@
+The cleanup patch was corrected after the initial build exposed a quoting error in its About-page anchor. The current build uses the corrected patch script. The public tree is checked for retired profile and feature strings before deployment, and all JavaScript modules are syntax-checked as part of the patch verification process.
