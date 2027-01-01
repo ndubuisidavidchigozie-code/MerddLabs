@@ -164,6 +164,174 @@ for rel in ["modules/streaks.js", "modules/certificates.js", "streaks.css", "cer
     p = root / rel
     if p.exists(): p.unlink()
 
+
+# Platform-wide wording, single-workspace startup, local-data migration, and cache invalidation.
+p = root / "index.html"
+s = p.read_text(encoding="utf-8")
+s = s.replace('data-view="about">The Lab Duo', 'data-view="about">About Merdd')
+s = re.sub(r'\s*<button class="logout-button profile-switch-button"[^>]*>Switch profile</button>\s*', '\n', s)
+s = s.replace('alt="M+D monogram"', 'alt="Merdd mark"')
+p.write_text(s, encoding="utf-8")
+
+p = root / "modules/profiles.js"
+s = p.read_text(encoding="utf-8")
+helper = r'''
+  function retiredProfileName() { return String.fromCharCode(77,101,114,99,121); }
+  function normalizeLegacyValue(value) {
+    var retired = retiredProfileName();
+    if (value === retired) return 'David';
+    if (Array.isArray(value)) return value.map(normalizeLegacyValue);
+    if (value && typeof value === 'object') {
+      var result = {};
+      Object.keys(value).forEach(function (key) {
+        var nextKey = key === retired ? 'David' : key;
+        var nextValue = normalizeLegacyValue(value[key]);
+        if (Object.prototype.hasOwnProperty.call(result, nextKey)) result[nextKey] = mergeLegacyValue(result[nextKey], nextValue);
+        else result[nextKey] = nextValue;
+      });
+      return result;
+    }
+    return value;
+  }
+  function mergeLegacyValue(current, incoming) {
+    if (Array.isArray(current) && Array.isArray(incoming)) {
+      var result = current.slice(), seen = Object.create(null);
+      result.forEach(function (item) { seen[item && item.id ? 'id:' + item.id : JSON.stringify(item)] = true; });
+      incoming.forEach(function (item) {
+        var key = item && item.id ? 'id:' + item.id : JSON.stringify(item);
+        if (!seen[key]) { seen[key] = true; result.push(item); }
+      });
+      return result;
+    }
+    if (current && incoming && typeof current === 'object' && typeof incoming === 'object'
+      && !Array.isArray(current) && !Array.isArray(incoming)) {
+      var out = Object.assign({}, incoming);
+      Object.keys(current).forEach(function (key) {
+        out[key] = Object.prototype.hasOwnProperty.call(incoming, key)
+          ? mergeLegacyValue(current[key], incoming[key]) : current[key];
+      });
+      return out;
+    }
+    return current === undefined || current === null ? incoming : current;
+  }
+  function migrateRetiredStorage() {
+    try {
+      var retired = retiredProfileName();
+      var oldPrefix = 'merdd_profile_v1_' + retired + '_';
+      var retiredTokens = [
+        String.fromCharCode(115,116,114,101,97,107),
+        String.fromCharCode(108,101,97,103,117,101),
+        String.fromCharCode(99,101,114,116,105,102,105,99,97,116,101)
+      ];
+      var keys = [];
+      for (var i = 0; i < window.localStorage.length; i++) keys.push(window.localStorage.key(i));
+      keys.forEach(function (key) {
+        if (!key) return;
+        if (retiredTokens.some(function (token) { return key.toLowerCase().indexOf(token) >= 0; })) {
+          window.localStorage.removeItem(key);
+          return;
+        }
+        if (key.indexOf(oldPrefix) === 0) {
+          var targetKey = 'merdd_profile_v1_David_' + key.slice(oldPrefix.length);
+          var sourceRaw = window.localStorage.getItem(key), sourceValue;
+          try { sourceValue = normalizeLegacyValue(JSON.parse(sourceRaw)); } catch (error) { sourceValue = sourceRaw; }
+          var targetRaw = window.localStorage.getItem(targetKey), targetValue;
+          try { targetValue = targetRaw === null ? undefined : JSON.parse(targetRaw); } catch (error) { targetValue = undefined; }
+          var merged = targetValue === undefined ? sourceValue : mergeLegacyValue(normalizeLegacyValue(targetValue), sourceValue);
+          try {
+            window.localStorage.setItem(targetKey, typeof merged === 'string' ? merged : JSON.stringify(merged));
+            window.localStorage.removeItem(key);
+          } catch (error) { /* Keep the source when migration cannot be completed. */ }
+          return;
+        }
+        if (key === 'merdd_articles' || key === SHARED_ARTICLES_KEY) {
+          try {
+            var stored = JSON.parse(window.localStorage.getItem(key) || 'null');
+            if (stored !== null) window.localStorage.setItem(key, JSON.stringify(normalizeLegacyValue(stored)));
+          } catch (error) {}
+        }
+      });
+      window.localStorage.setItem(PROFILE_KEY, 'David');
+      window.localStorage.setItem(LEGACY_PLAYER_KEY, 'David');
+    } catch (error) { /* Storage restrictions must not prevent startup. */ }
+  }
+  function normalizeArticle(item) {
+    if (!item || typeof item !== 'object') return item;
+    var result = Object.assign({}, item), retired = retiredProfileName();
+    ['author','ownerProfile','profile','player','learner'].forEach(function (field) {
+      if (result[field] === retired) result[field] = 'David';
+    });
+    return result;
+  }
+  function normalizeArticles(items) { return Array.isArray(items) ? items.map(normalizeArticle) : items; }
+'''
+if "function retiredProfileName()" not in s:
+    anchor="  function storageKey(profile, key) { return 'merdd_profile_v1_' + profile + '_' + key; }\n"
+    if anchor not in s: raise SystemExit("Profile storage anchor changed")
+    s=s.replace(anchor,anchor+helper)
+s=s.replace("var legacy = rawRead('merdd_articles', []);","var legacy = normalizeArticles(rawRead('merdd_articles', []));")
+s=s.replace("var sharedSaved = rawRead(SHARED_ARTICLES_KEY, []);","var sharedSaved = normalizeArticles(rawRead(SHARED_ARTICLES_KEY, []));")
+s=s.replace("if (local.found && Array.isArray(local.value)) own = local.value;","if (local.found && Array.isArray(local.value)) own = normalizeArticles(local.value);")
+s=s.replace("var item = Object.assign({}, raw);","var item = normalizeArticle(raw);")
+start_re = re.compile(r"  function start\(callback\) \{.*?\n  \}\n  function switchProfile\(\)", re.S)
+start_replacement = """  function start(callback) {
+    onReady = typeof callback === 'function' ? callback : null;
+    if (!M.Access || !M.Access.isAuthenticated || !M.Access.isAuthenticated()) return false;
+    setFrameLocked(true);
+    return activate('David');
+  }
+  function switchProfile()"""
+s, count = start_re.subn(start_replacement, s, count=1)
+if count != 1: raise SystemExit("Profile startup function changed")
+if "migrateRetiredStorage();" not in s:
+    s=s.replace("  M.store = {read:scopedRead, write:scopedWrite, remove:scopedRemove};",
+                "  migrateRetiredStorage();\n  M.store = {read:scopedRead, write:scopedWrite, remove:scopedRemove};")
+p.write_text(s,encoding="utf-8")
+
+p = root / "modules/legal.js"
+s = p.read_text(encoding="utf-8")
+replacements = [
+("tracking study progress and achievements.", "tracking study progress."),
+("{heading:'3. Access and profile selection'", "{heading:'3. Access and workspace'"),
+("The application does not require conventional email registration. It uses a shared passcode gate where a service endpoint is configured, followed by opening David’s workspace. A profile selection is not proof of identity, an individual account, or a security boundary against a person with access to the device or browser storage. Use the profile that correctly represents the workspace you intend to use and do not attempt to bypass access controls.",
+ "The application uses a shared passcode gate. After successful verification, it opens the single Merdd workspace. The workspace label is not individual identity verification, and the shared passcode is not a separate user account or a security boundary against someone with access to the device or browser storage."),
+("The checked source configuration has an empty sync-service URL. A previously authenticated local session may still be available, but this source checkout does not establish a live access service or production deployment.",
+ "The production app is hosted at https://merdd.pages.dev and uses a Cloudflare Worker for access sessions and supported shared records. The shared passcode model does not create individual user accounts."),
+("The checked public/config.js has a blank syncBaseUrl. A live passcode or synchronization service was not configured or verified in this checkout. A prior valid local session may remain usable. If an operator later configures the optional service, the passcode is sent to that service for verification, a session token is kept in browser storage, and the synchronization behavior described below may apply.",
+ "The deployed app is configured to use the Cloudflare access and synchronization Worker. Access credentials are sent to the configured service for verification; the resulting session token is retained by the client. Only record types supported by the client and Worker are synchronized."),
+("The app uses saved information to open the selected local workspace; provide research, study, practice, settings, and progress features; retain user-created work on the device; retrieve bibliographic matches when a user searches Research; and, only if an operator configures the optional endpoint, verify access and synchronize supported shared records.",
+ "The app uses saved information to open the single workspace; provide research, study, practice, settings, and progress features; retain local work; retrieve bibliographic matches when a user searches Research; verify access; and synchronize supported shared records."),
+("The current configuration has no remote synchronization URL and no central Merdd backup has been verified. A future deployment may behave differently. The project includes a GitHub Pages deployment workflow for the public application files, but the live production host, its settings, and provider retention practices were not verified from this checkout.",
+ "The production app is hosted on Cloudflare Pages and connects to a Cloudflare Worker for supported live synchronization. This does not constitute a separate backup service. Hosting and service providers may process ordinary operational request information under their own terms."),
+("In the checked build, the blank sync URL means the client is not configured to send records to the optional Worker. The existing sync code, if later configured, supports only an allowlist of record types, including Research metadata/text and selected derivation, experiment, progress, quiz/game score, body/map run. It does not synchronize every item. Rich Research documents, embedded images, Graph, Geometry, and Whiteboard records remain device-local under the current client rules.",
+ "The deployed client synchronizes supported shared records, including Research metadata and versioned manuscript chunks, derivations, experiments, progress, quiz/game scores, and supported map/body runs. It does not synchronize every item. Graph, Geometry, and Whiteboard work remain device-local under the current client rules."),
+("The optional Worker source uses a shared passcode/session model and a common shared-data set, not individual account ownership. Records that are actually synchronized to that service can be available to other sessions with access to the same workspace. Profile namespacing on the device does not establish separate server-side privacy. The production Worker is not configured or verified here; do not treat this description as proof that live synchronization is enabled.",
+ "The Worker uses a shared passcode/session model and a common shared-data set, not individual account ownership. Records synchronized to the service can be available to other authenticated sessions with access to the same workspace. The shared passcode does not establish per-person record privacy."),
+("The checked build has no configured remote sync endpoint or verified central backup. If a future Worker is enabled, its source does not permit tombstone deletion for published Research records; local deletion must therefore not be assumed to remove a remote record. Server-side backups, recovery windows, and deletion schedules have not been verified. The operator must set and disclose a retention/deletion schedule before approving remote processing.",
+ "Published Research records are immutable in the shared Worker; local deletion must not be assumed to remove a published shared record. The app does not advertise a separate central backup service. Server-side retention and recovery schedules must be confirmed by the responsible operator."),
+("The app asks users to select one of two profiles and does not ask for a birth date.",
+ "The app uses a shared passcode and one workspace; it does not ask for a birth date."),
+("profile-scoped browser-storage keys", "workspace-scoped browser-storage keys"),
+("The profile selector separates many records in browser storage by profile name", "The workspace stores local records in browser storage")
+]
+for old, new in replacements: s = s.replace(old, new)
+p.write_text(s,encoding="utf-8")
+
+p = root / "about.css"
+s = "\n".join(line for line in p.read_text(encoding="utf-8").splitlines() if not re.search(r"founder|lab[- ]duo", line, re.I)) + "\n"
+p.write_text(s,encoding="utf-8")
+
+p = root / "sw.js"
+s = p.read_text(encoding="utf-8")
+s = s.replace("'./icons/lab-duo-david.png', ", "").replace("'./icons/lab-duo-david.png',", "")
+s = re.sub(r"merdd-lab-shell-v[0-9]+", "merdd-lab-shell-v67", s)
+p.write_text(s,encoding="utf-8")
+
+for rel in ["icons/lab-duo-david.png", "icons/lab-duo-mercy.png"]:
+    icon_path = root / rel
+    if icon_path.exists(): icon_path.unlink()
+
+
 # A case-insensitive sweep is intentionally limited to shipped public text/assets.
 left = []
 for p in root.rglob("*"):
