@@ -75,6 +75,34 @@ styles += r"""
   .feature-menu-toggle { padding-inline:9px; }
 }
 """
+styles += r"""
+
+/* Shared accent language: purposeful color across common surfaces. */
+:root{--merdd-blue:#3B82F6;--merdd-cyan:#22D3EE;--merdd-violet:#A78BFA;--merdd-magenta:#E879F9;--merdd-amber:#F59E0B}
+#view-root .page-heading .eyebrow,#view-root .section-row .eyebrow{color:var(--merdd-cyan)}
+#view-root .hero-card{border-color:rgba(59,130,246,.34);background:radial-gradient(ellipse at 92% 4%,rgba(59,130,246,.17),transparent 46%),linear-gradient(145deg,rgba(21,30,49,.98),rgba(13,19,34,.98))}
+#view-root .feature-card{border-color:rgba(125,145,180,.20);background:linear-gradient(145deg,rgba(21,30,49,.96),rgba(13,19,34,.96));transition:border-color .2s ease,transform .2s ease,background .2s ease}
+#view-root .feature-card:nth-child(5n+1){border-top:2px solid var(--merdd-blue)}
+#view-root .feature-card:nth-child(5n+2){border-top:2px solid var(--merdd-cyan)}
+#view-root .feature-card:nth-child(5n+3){border-top:2px solid var(--merdd-violet)}
+#view-root .feature-card:nth-child(5n+4){border-top:2px solid var(--merdd-magenta)}
+#view-root .feature-card:nth-child(5n){border-top:2px solid var(--merdd-amber)}
+#view-root .feature-card:hover{transform:translateY(-2px);border-color:rgba(34,211,238,.42);background:linear-gradient(145deg,rgba(27,39,62,.98),rgba(15,23,42,.98))}
+#view-root .feature-icon{display:inline-grid;place-items:center;min-width:38px;min-height:38px;border-radius:12px;color:var(--merdd-blue);background:rgba(59,130,246,.13)}
+#view-root .feature-card:nth-child(5n+2) .feature-icon{color:var(--merdd-cyan);background:rgba(34,211,238,.11)}
+#view-root .feature-card:nth-child(5n+3) .feature-icon{color:var(--merdd-violet);background:rgba(167,139,250,.12)}
+#view-root .feature-card:nth-child(5n+4) .feature-icon{color:var(--merdd-magenta);background:rgba(232,121,249,.11)}
+#view-root .feature-card:nth-child(5n) .feature-icon{color:var(--merdd-amber);background:rgba(245,158,11,.11)}
+#view-root .stat-card:nth-child(4n+1){border-top:2px solid var(--merdd-blue)}
+#view-root .stat-card:nth-child(4n+2){border-top:2px solid var(--merdd-cyan)}
+#view-root .stat-card:nth-child(4n+3){border-top:2px solid var(--merdd-violet)}
+#view-root .stat-card:nth-child(4n){border-top:2px solid var(--merdd-amber)}
+#view-root .btn-primary{background:linear-gradient(110deg,#2563EB,#3B82F6 55%,#22D3EE);border-color:rgba(125,211,252,.38);box-shadow:0 8px 24px rgba(37,99,235,.18)}
+#view-root .btn-secondary{border-color:rgba(167,139,250,.34);background:rgba(167,139,250,.09)}
+#view-root .tag,#view-root .badge{border-color:rgba(167,139,250,.34);background:rgba(167,139,250,.10)}
+#view-root :is(input,textarea,select):focus-visible{outline:2px solid var(--merdd-cyan);outline-offset:2px;border-color:var(--merdd-cyan)}
+@media(prefers-reduced-motion:reduce){#view-root .feature-card,#view-root .btn-primary,#view-root .btn-secondary{transition:none}}
+"""
 write("styles.css", styles)
 
 # Keep Emry in the available work area and make its movement calm and non-blocking.
