@@ -88,9 +88,9 @@ icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role
 (root / "icons").mkdir(parents=True, exist_ok=True)
 (root / "icons/emry-mark.svg").write_text(icon_svg, encoding="utf-8")
 cert = get("modules/certificates.js")
-cert, cert_n = re.subn(r"icons/emry-mark-512\\.png", "icons/emry-mark.svg", cert)
+cert, cert_n = re.subn(r"icons/emry-mark-512[.]png", "icons/emry-mark.svg", cert)
 if cert_n == 0:
-    cert, cert_n = re.subn(r"emry-mark-512\\.png", "emry-mark.svg", cert)
+    cert, cert_n = re.subn(r"emry-mark-512[.]png", "emry-mark.svg", cert)
 if cert_n == 0:
     raise SystemExit("Certificate Emry image reference was not found")
 put("modules/certificates.js", cert)
