@@ -80,7 +80,7 @@ def one_profile(s):
     s = s.replace("profileName !== 'David' && profileName !== 'Mercy'", "profileName !== 'David'")
     return s.replace("(David|Mercy)", "(David)")
 for f in ["modules/periodic-challenges.js", "modules/periodic-challenge-interactions.js",
-          "modules/games.js", "modules/quiz.js", "modules/flashcards-store.js"]:
+          "modules/games.js", "modules/quiz.js", "modules/flashcards-store.js", "modules/practice-center.js", "modules/exam-board-practice.js"]:
     change(f, one_profile)
 
 # Remove only known optional activity hooks, leaving surrounding error handling intact.
@@ -150,10 +150,10 @@ change("modules/error-boundaries.js", errors)
 change("modules/sync.js", lambda s: s.replace(", 'streak-day'", ""))
 
 def sw(s):
-    for item in ["  './streaks.css', ", " './certificates.css',", " './modules/streaks.js',",
-                 " './modules/certificates.js',", " './icons/lab-duo-mercy.png',"]:
-        s = s.replace(item, "")
-    return s.replace("merdd-lab-shell-v64", "merdd-lab-shell-v66")
+    for item in ["./streaks.css", "./certificates.css", "./modules/streaks.js",
+                 "./modules/certificates.js", "./icons/lab-duo-mercy.png"]:
+        s = re.sub(r"['\\\"]" + re.escape(item) + r"['\\\"],?\\s*", "", s)
+    return re.sub(r"merdd-lab-shell-v\\d+", "merdd-lab-shell-v66", s)
 change("sw.js", sw)
 change("access.css", lambda s: re.sub(r"\.profile-avatar-mercy\s*\{[^}]*\}\s*", "", s))
 
