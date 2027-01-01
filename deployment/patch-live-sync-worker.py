@@ -26,7 +26,7 @@ new = """  async webSocketMessage(socket, message) {
         // This removes the gap between the initial HTTP snapshot and live subscription.
         const rows = this.ctx.storage.sql.exec(
           "SELECT kind, id, json, revision, updated_at FROM records WHERE kind NOT IN ('graph-session', 'geometry-board', 'board-object') ORDER BY kind, id",
-        ).toArray();
+        );
         for (const row of rows) {
           socket.send(JSON.stringify({
             type: "record",
