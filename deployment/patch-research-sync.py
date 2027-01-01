@@ -107,3 +107,44 @@ _css += r"""
 """
 _css_path.write_text(_css, encoding="utf-8")
 print("Applied simplified, single-surface Merdd research editor.")
+
+
+# Full-screen note canvas: mirror the reference's quiet, edge-to-edge layout.
+_css += r"""
+/* Full-screen Research writing canvas */
+.research-page:has(.research-editor){padding:0!important;margin:0!important}
+.research-page .research-editor{position:fixed!important;inset:0!important;z-index:1200!important;width:100vw!important;height:100vh!important;height:100dvh!important;max-height:none!important;min-height:0!important;margin:0!important;padding:calc(env(safe-area-inset-top) + 72px) 22px calc(env(safe-area-inset-bottom) + 86px)!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow-y:auto!important;overflow-x:hidden!important;background:#0b0b0c!important}
+.research-page .research-editor>.row.spread{position:fixed!important;top:calc(env(safe-area-inset-top) + 12px)!important;left:18px!important;right:18px!important;z-index:1202!important;height:42px!important;margin:0!important;pointer-events:none}
+.research-page .research-editor>.row.spread>div{display:none!important}
+.research-page .research-editor>.row.spread .research-save-state{display:block!important;margin-left:0!important;max-width:45vw!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem!important;color:#85909e!important}
+.research-page .research-editor>p.muted{display:none!important}
+.research-page .research-writing-form{display:block!important;min-height:100%!important}
+.research-page .research-document-meta{display:block!important;margin:0!important}
+.research-page .research-document-meta>div:first-child{display:block!important;margin:0 0 12px!important}
+.research-page .research-document-meta>div:first-child .field-label{display:none!important}
+.research-page .research-document-meta>div:not(:first-child){display:none!important}
+.research-page #research-title{display:block!important;width:100%!important;min-height:58px!important;padding:7px 0 12px!important;border:0!important;background:transparent!important;color:#f0f0f0!important;font-size:clamp(1.65rem,6vw,2rem)!important;font-weight:500!important;letter-spacing:-.035em!important;box-shadow:none!important}
+.research-page #research-title::placeholder{color:#858585!important;font-weight:400!important}
+.research-page .research-sections{margin:0!important;padding:0!important}
+.research-page .research-section-editor{margin:0!important;padding:0!important;border:0!important;background:transparent!important}
+.research-page .research-section-heading,.research-page .research-manuscript-heading{display:none!important}
+.research-page .research-rich-editor.research-simple-body{display:block!important;min-height:calc(100dvh - 230px)!important;padding:5px 0 30px!important;border:0!important;border-radius:0!important;background:transparent!important;color:#e7e7e7!important;font-family:Roboto,ui-sans-serif,system-ui,sans-serif!important;font-size:1.04rem!important;font-weight:400!important;line-height:1.72!important;letter-spacing:0!important;outline:0!important;box-shadow:none!important;caret-color:#e7e7e7!important}
+.research-page .research-rich-editor.research-simple-body:focus{border:0!important;box-shadow:none!important}
+.research-page .research-rich-editor.research-simple-body:empty:before{content:"Note";color:#858585}
+.research-page .research-simple-tools{position:fixed!important;left:0!important;right:0!important;bottom:calc(env(safe-area-inset-bottom) + 8px)!important;z-index:1203!important;display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;height:58px!important;margin:0!important;padding:8px 18px!important;border:0!important;background:linear-gradient(180deg,rgba(11,11,12,0),#0b0b0c 22%)!important;overflow-x:auto!important;overscroll-behavior-x:contain!important}
+.research-page .research-simple-tools .research-tool{flex:0 0 44px!important;width:44px!important;height:44px!important;min-width:44px!important;border:0!important;border-radius:50%!important;background:#202124!important;color:#e8eaed!important;font-size:1.08rem!important}
+.research-page .research-simple-tools .research-tool:nth-child(1){font-size:1.35rem!important}
+.research-page .research-tools-spacer,.research-page .research-editor-hint{display:none!important}
+.research-page .research-submit-row{position:fixed!important;top:calc(env(safe-area-inset-top) + 8px)!important;right:12px!important;bottom:auto!important;left:auto!important;z-index:1204!important;display:flex!important;gap:6px!important;width:auto!important;margin:0!important;padding:0!important;background:transparent!important}
+.research-page .research-submit-row>button{min-width:0!important;min-height:38px!important;height:38px!important;padding:0 10px!important;border:0!important;border-radius:18px!important;font-size:.7rem!important;white-space:nowrap!important;box-shadow:none!important}
+.research-page .research-submit-row>[data-action="research-cancel-editor"]{grid-column:auto!important;min-height:38px!important}
+.research-page .research-advanced-sources{display:none!important}
+.research-page .research-writing-form>.small-note,.research-page .research-writing-form>.research-publication-edit-note{display:none!important}
+.research-page .research-toolbar-note{display:none!important}
+@media(max-width:480px){
+ .research-page .research-editor{padding-left:20px!important;padding-right:20px!important}
+ .research-page .research-submit-row{gap:3px!important;right:8px!important}
+ .research-page .research-submit-row>button{padding:0 7px!important;font-size:.64rem!important}
+ .research-page .research-editor>.row.spread{left:12px!important;right:12px!important}
+}
+"""
