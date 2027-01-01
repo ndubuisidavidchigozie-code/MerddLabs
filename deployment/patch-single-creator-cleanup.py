@@ -78,6 +78,7 @@ def one_profile(s):
     s = s.replace("['David','Mercy']", "['David']").replace("['David', 'Mercy']", "['David']")
     s = s.replace("player !== 'David' && player !== 'Mercy'", "player !== 'David'")
     s = s.replace("profileName !== 'David' && profileName !== 'Mercy'", "profileName !== 'David'")
+    s = s.replace("No timer, speed round, or streak pressure.", "No timer or speed round.")
     return s.replace("(David|Mercy)", "(David)")
 for f in ["modules/periodic-challenges.js", "modules/periodic-challenge-interactions.js",
           "modules/games.js", "modules/quiz.js", "modules/flashcards-store.js", "modules/practice-center.js", "modules/exam-board-practice.js"]:
