@@ -147,6 +147,7 @@ def errors(s):
     return s.replace("phonetics: 'Phonetics', certificates: 'Certificates', about: 'The Lab Duo',",
                     "phonetics: 'Phonetics', about: 'About Merdd',")
 change("modules/error-boundaries.js", errors)
+change("modules/sync.js", lambda s: s.replace(", 'streak-day'", ""))
 
 def sw(s):
     for item in ["  './streaks.css', ", " './certificates.css',", " './modules/streaks.js',",
