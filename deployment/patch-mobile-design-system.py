@@ -21,7 +21,7 @@ p = p.replace('  <link rel="stylesheet" href="./mistake-bank.css">\n', '')
 p = p.replace('  <script defer src="./modules/exam-board-practice.js"></script>\n', '')
 p = p.replace('  <script defer src="./modules/mistake-bank.js"></script>\n', '')
 p = p.replace('  <script defer src="./modules/practice-center.js"></script>\n', '')
-p = p.replace('  <script defer src="./modules/question-bank.js"></script>\n', '')
+p = p.replace('  <script defer src="./modules/quiz.js"></script>\n', '')
 p = p.replace('  <button class="logout-button profile-switch-button" type="button" data-action="profile-switch" aria-label="Switch workspace profile">Switch profile</button>\n', '')
 p = p.replace('<button type="button" data-view="about">The Lab Duo</button>', '<button type="button" data-view="about">About Merdd</button>')
 p = p.replace('<button type="button" data-view="quiz">Exam practice</button>', '')
@@ -116,7 +116,7 @@ if "function observeContentChanges()" not in pos:
 write("modules/emry-positioner.js", pos)
 
 # Remove the retired practice and mistake-bank modules/styles from the published asset set.
-for rel in ["modules/exam-board-practice.js", "modules/mistake-bank.js", "modules/practice-center.js",
+for rel in ["modules/exam-board-practice.js", "modules/mistake-bank.js", "modules/practice-center.js", "modules/quiz.js",
             "practice.css", "mistake-bank.css"]:
     target = root / rel
     if target.exists(): target.unlink()
@@ -140,6 +140,15 @@ for rel in ["modules/home.js", "modules/error-boundaries.js"]:
     s = s.replace("Exam practice", "Question archive")
     s = s.replace('<button class="feature-card card" type="button" data-view="quiz"><span class="feature-icon">▣</span><strong>Exam practice</strong><span class="small-note">Source-cited questions; no invented past-paper years.</span></button>', '')
     s = s.replace('<button class="feature-card card" type="button" data-view="about"><span class="feature-icon">∴</span><strong>The Lab Duo</strong><span class="small-note">Meet David and Mercy, and explore the Theoretical Vault.</span></button>', '<button class="feature-card card" type="button" data-view="about"><span class="feature-icon">∴</span><strong>About Merdd</strong><span class="small-note">Explore Merdd and the Theoretical Vault.</span></button>')
+    write(rel, s)
+
+# Remove remaining cross-links into retired practice routes from active screens.
+for rel in ["modules/games.js", "modules/study.js", "modules/chemistry-toolkit-ui.js"]:
+    s = read(rel)
+    s = re.sub(r'<button[^>]*data-view="(?:quiz|practice|mistake-bank)"[^>]*>.*?</button>', '', s, flags=re.S)
+    s = s.replace("Mistake Bank follow-up", "Revision follow-up")
+    s = s.replace("Open Mistake Bank", "Review saved study notes")
+    s = s.replace("Back to Mistake Bank", "Back to study")
     write(rel, s)
 
 # Syntax and structural guardrails.
