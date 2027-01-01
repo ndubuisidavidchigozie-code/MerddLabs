@@ -388,7 +388,7 @@ s = s.replace("'./icons/lab-duo-david.png', ", "").replace("'./icons/lab-duo-dav
 s = re.sub(r"merdd-lab-shell-v[0-9]+", "merdd-lab-shell-v67", s)
 p.write_text(s,encoding="utf-8")
 
-for rel in ["icons/lab-duo-david.png", "icons/lab-duo-mercy.png"]:
+for rel in ["icons/lab-duo-mercy.png"]:
     icon_path = root / rel
     if icon_path.exists(): icon_path.unlink()
 
