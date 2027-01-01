@@ -290,7 +290,7 @@ p.write_text(s,encoding="utf-8")
 
 # There is one workspace only. Disable the old profile-switch pathway and update its fallback screen.
 s = p.read_text(encoding="utf-8")
-s, switch_count = re.subn(r"  function switchProfile\\(\\) \\{.*?\\n  \\}\\n  function clear\\(\\)", "  function switchProfile() { return false; }\\n  function clear()", s, count=1, flags=re.S)
+s, switch_count = re.subn(r"  function switchProfile\(\) \{.*?\n  \}\n  function clear\(\)", "  function switchProfile() { return false; }\n  function clear()", s, count=1, flags=re.S)
 if switch_count != 1: raise SystemExit("Could not disable the retired profile-switch pathway safely.")
 s = s.replace('small>PERSONAL WORKSPACE</small>', 'small>MERDD WORKSPACE</small>')
 s = s.replace('<p class="eyebrow">PROFILE SELECTION</p>', '<p class="eyebrow">WORKSPACE ACCESS</p>')
