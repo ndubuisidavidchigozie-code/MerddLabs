@@ -1,3 +1,4 @@
+# Applied during the Cloudflare Pages build to the release archive's frontend modules.
 from pathlib import Path
 import sys
 
