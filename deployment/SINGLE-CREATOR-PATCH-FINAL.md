@@ -1,0 +1,1 @@
+The cleanup patch removes the last retired streak wording from the learning-games screen. The production build's final sweep now checks the complete public asset tree for the retired profile name and streak/league feature references.
