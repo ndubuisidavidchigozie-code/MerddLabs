@@ -1,0 +1,1 @@
+The single-creator cleanup also covers the STEM Practice Centre and exam-board practice profile guards, and removes retired activity assets from the service-worker precache. The service-worker shell cache is advanced to v66.
