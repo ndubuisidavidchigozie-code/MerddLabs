@@ -1,0 +1,74 @@
+name: Validate Merdd release archive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Merdd-Labs-v10-release-candidate.zip'
+      - '.github/workflows/validate-merdd-archive.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Extract and verify archive
+        run: |
+          test -f Merdd-Labs-v10-release-candidate.zip
+          unzip -t Merdd-Labs-v10-release-candidate.zip
+          mkdir -p build
+          unzip -q Merdd-Labs-v10-release-candidate.zip -d build
+          test -f build/merdd-phase4/public/index.html
+          test -f build/merdd-phase4/cloudflare/worker.js
+
+      - name: Check JavaScript syntax
+        working-directory: build/merdd-phase4
+        run: |
+          find public cloudflare -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+
+      - name: Run Node unit and acceptance tests
+        working-directory: build/merdd-phase4
+        run: |
+          node tests/chemistry/periodic_table_data_test.js
+          node tests/chemistry/chemistry_lab_test.js
+          node tests/chemistry/chemistry_toolkit_test.js
+          node tests/chemistry/periodic_challenges_test.js
+          node tests/chemistry/periodic_challenge_interactions_test.js
+          node tests/practice/practice_center_test.js
+          node tests/inspiration/daily_inspiration_test.js
+          node tests/maps/atlas_data_test.js
+          node tests/geometry/geometry_core_test.js
+          node tests/graphing/math_engine_test.js
+          node tests/graphing/symbolic_math_test.js
+          node tests/graphing/math_notation_readiness_test.js
+          node tests/streaks/league_test.js
+          node tests/streaks/server_sync_test.js
+          node tests/sound/sound_manager_test.js
+          node tests/anatomy/anatomy_data_test.js
+          node tests/simulations/pendulum_physics_test.js
+          node tests/simulations/projectile_physics_test.js
+          node tests/simulations/wave_physics_test.js
+          node tests/mistake_bank/mistake_bank_test.js
+          node tests/error-boundaries/module_boundary_test.js
+          node tests/product_requirements/merdd_remaining_requirements_test.js
+
+      - name: Compile Python sources
+        working-directory: build/merdd-phase4
+        run: |
+          python -m compileall -q research tools tests
