@@ -7,7 +7,7 @@ sw_path = root / "sw.js"
 sw = sw_path.read_text(encoding="utf-8")
 
 # Force existing installed PWAs to install the corrected shell cache.
-sw, count = re.subn(r"var CACHE_NAME = 'merdd-lab-shell-v\\d+';", "var CACHE_NAME = 'merdd-lab-shell-v65';", sw, count=1)
+sw, count = re.subn(r"var CACHE_NAME = 'merdd-lab-shell-v\d+';", "var CACHE_NAME = 'merdd-lab-shell-v65';", sw, count=1)
 assert count == 1, "service-worker cache version was not found"
 
 # Avoid downloading the entire research atlas and large optional libraries during
