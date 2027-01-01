@@ -62,4 +62,46 @@ html{width:100%;max-width:100%;overflow-x:clip;overscroll-behavior-x:none}body{w
 put('styles.css',styles)
 if 'emry-lens' in get('index.html') or 'M34.5 34.5 47 47' in get('modules/research-finder.js'):raise SystemExit('Legacy Emry magnifier remains')
 if 'overflow-x:clip' not in get('styles.css'):raise SystemExit('Overflow guard missing')
+
+# Replace the legacy raster magnifying-glass mark everywhere, including certificates.
+icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Emry orbital research mark">
+<defs>
+  <radialGradient id="aura" cx="50%" cy="48%" r="55%"><stop offset="0" stop-color="#164E83" stop-opacity=".55"/><stop offset="1" stop-color="#0A0E17" stop-opacity="0"/></radialGradient>
+  <linearGradient id="orbitCyan" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#22D3EE"/><stop offset="1" stop-color="#3B82F6"/></linearGradient>
+  <linearGradient id="orbitViolet" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#E879F9"/><stop offset="1" stop-color="#A78BFA"/></linearGradient>
+  <radialGradient id="core" cx="35%" cy="28%" r="75%"><stop stop-color="#E0F2FE"/><stop offset=".35" stop-color="#22D3EE"/><stop offset="1" stop-color="#2563EB"/></radialGradient>
+  <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="12" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<circle cx="256" cy="256" r="236" fill="url(#aura)"/>
+<ellipse cx="256" cy="256" rx="188" ry="92" fill="none" stroke="url(#orbitCyan)" stroke-width="15" transform="rotate(-28 256 256)"/>
+<ellipse cx="256" cy="256" rx="158" ry="205" fill="none" stroke="url(#orbitViolet)" stroke-width="11" stroke-dasharray="28 22" opacity=".9" transform="rotate(34 256 256)"/>
+<ellipse cx="256" cy="256" rx="215" ry="142" fill="none" stroke="#60A5FA" stroke-width="5" opacity=".5" transform="rotate(62 256 256)"/>
+<circle cx="256" cy="256" r="76" fill="#3B82F6" opacity=".22" filter="url(#glow)"/>
+<circle cx="256" cy="256" r="48" fill="url(#core)" stroke="#E0F2FE" stroke-width="8"/>
+<circle cx="240" cy="239" r="12" fill="#fff" opacity=".95"/>
+<circle cx="77" cy="168" r="18" fill="#FDE68A" stroke="#F59E0B" stroke-width="7"/>
+<circle cx="403" cy="105" r="15" fill="#E879F9" stroke="#F5D0FE" stroke-width="6"/>
+<circle cx="421" cy="376" r="13" fill="#22D3EE" stroke="#BAE6FD" stroke-width="5"/>
+<path d="M135 374v42m-21-21h42M375 204v32m-16-16h32" fill="none" stroke="#FDE68A" stroke-width="9" stroke-linecap="round"/>
+</svg>
+"""
+(root / "icons").mkdir(parents=True, exist_ok=True)
+(root / "icons/emry-mark.svg").write_text(icon_svg, encoding="utf-8")
+cert = get("modules/certificates.js")
+cert, cert_n = re.subn(r"icons/emry-mark-512\\.png", "icons/emry-mark.svg", cert)
+if cert_n == 0:
+    cert, cert_n = re.subn(r"emry-mark-512\\.png", "emry-mark.svg", cert)
+if cert_n == 0:
+    raise SystemExit("Certificate Emry image reference was not found")
+put("modules/certificates.js", cert)
+sw = get("sw.js")
+sw = sw.replace("'./icons/emry-mark-192.png', './icons/emry-mark-512.png',", "'./icons/emry-mark.svg',")
+sw = sw.replace('"./icons/emry-mark-192.png", "./icons/emry-mark-512.png",', '"./icons/emry-mark.svg",')
+put("sw.js", sw)
+finder = get("modules/research-finder.js")
+if "emry-lens" in finder or "M34.5 34.5 47 47" in finder:
+    raise SystemExit("Legacy magnifying-glass remains in Emry research heading")
+if "emry-mark.svg" not in get("modules/certificates.js"):
+    raise SystemExit("Certificate still references the legacy Emry mark")
+
 print('Applied Emry orbital identity, layered motion and mobile overflow containment')
