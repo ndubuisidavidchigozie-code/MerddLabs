@@ -87,13 +87,15 @@ icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role
 """
 (root / "icons").mkdir(parents=True, exist_ok=True)
 (root / "icons/emry-mark.svg").write_text(icon_svg, encoding="utf-8")
-cert = get("modules/certificates.js")
-cert, cert_n = re.subn(r"icons/emry-mark-512[.]png", "icons/emry-mark.svg", cert)
-if cert_n == 0:
-    cert, cert_n = re.subn(r"emry-mark-512[.]png", "emry-mark.svg", cert)
-if cert_n == 0:
-    raise SystemExit("Certificate Emry image reference was not found")
-put("modules/certificates.js", cert)
+cert_path = root / "modules/certificates.js"
+if cert_path.exists():
+    cert = cert_path.read_text(encoding="utf-8")
+    cert, cert_n = re.subn(r"icons/emry-mark-512[.]png", "icons/emry-mark.svg", cert)
+    if cert_n == 0:
+        cert, cert_n = re.subn(r"emry-mark-512[.]png", "emry-mark.svg", cert)
+    if cert_n == 0 and "emry-mark-512.png" in cert:
+        raise SystemExit("Certificate Emry image reference could not be replaced")
+    cert_path.write_text(cert, encoding="utf-8")
 sw = get("sw.js")
 sw = sw.replace("'./icons/emry-mark-192.png', './icons/emry-mark-512.png',", "'./icons/emry-mark.svg',")
 sw = sw.replace('"./icons/emry-mark-192.png", "./icons/emry-mark-512.png",', '"./icons/emry-mark.svg",')
@@ -101,7 +103,7 @@ put("sw.js", sw)
 finder = get("modules/research-finder.js")
 if "emry-lens" in finder or "M34.5 34.5 47 47" in finder:
     raise SystemExit("Legacy magnifying-glass remains in Emry research heading")
-if "emry-mark.svg" not in get("modules/certificates.js"):
+if cert_path.exists() and "emry-mark-512.png" in cert_path.read_text(encoding="utf-8"):
     raise SystemExit("Certificate still references the legacy Emry mark")
 
 print('Applied Emry orbital identity, layered motion and mobile overflow containment')
