@@ -29,11 +29,7 @@ p = p.replace('<button type="button" data-view="practice">STEM Practice</button>
 p = p.replace('<button type="button" data-view="mistake-bank">Mistake Bank</button>', '')
 p = p.replace('<button type="button" data-view="certificates">Certificates</button>', '')
 p = p.replace('alt="M+D monogram"', 'alt="Merdd mark"')
-# Add a compact circular creator identity to the top bar.
-avatar = '<span class="topbar-profile" aria-label="David’s profile"><img src="./icons/lab-duo-david.png" alt="David" width="38" height="38"></span>'
-if 'class="topbar-profile"' not in p:
-    p = p.replace('<button class="feature-menu-toggle"', avatar + '\n      <button class="feature-menu-toggle"', 1)
-# Replace decorative Unicode glyphs with consistent inline SVG icon set.
+# The top bar intentionally has no profile picture.\n# Replace decorative Unicode glyphs with consistent inline SVG icon set.
 icons = {
 'home': '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>',
 'research': '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>',
@@ -53,8 +49,6 @@ styles += r"""
 /* Merdd mobile shell refinement */
 .app-frame { min-height: 100svh; padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .topbar { min-height: 66px; gap: 10px; padding: 9px clamp(12px, 3vw, 24px); }
-.topbar-profile { flex: 0 0 40px; width: 40px; height: 40px; display: grid; place-items: center; margin-left: auto; border-radius: 50%; overflow: hidden; border: 2px solid var(--blue, #3B82F6); background: linear-gradient(145deg, rgba(59,130,246,.28), rgba(167,139,250,.22)); box-shadow: 0 0 0 3px rgba(59,130,246,.10), 0 5px 18px rgba(0,0,0,.25); }
-.topbar-profile img { display:block; width:100%; height:100%; object-fit:cover; border-radius:50%; }
 .feature-menu-toggle { flex: 0 0 auto; }
 .bottom-nav { z-index: 50; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:clamp(2px,1vw,8px); padding:7px max(8px, env(safe-area-inset-left)) calc(7px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right)); border-top:1px solid rgba(125,145,180,.22); background:rgba(10,14,23,.96); box-shadow:0 -10px 32px rgba(0,0,0,.22); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); }
 .bottom-nav button { position:relative; min-width:0; min-height:56px; padding:6px 2px 5px; gap:4px; border:1px solid transparent; border-radius:14px; color:#9aa9c2; background:transparent; font-size:.68rem; font-weight:650; letter-spacing:.01em; transition:color .18s ease,background .18s ease,border-color .18s ease,transform .18s ease; }
@@ -185,7 +179,7 @@ for forbidden in ['data-view="practice"', 'data-view="mistake-bank"', 'data-view
                   'modules/exam-board-practice.js', 'modules/mistake-bank.js', 'modules/practice-center.js',
                   'data-view="certificates"']:
     if forbidden in html: raise SystemExit("Retired feature still referenced by index: " + forbidden)
-if html.count('class="topbar-profile"') != 1: raise SystemExit("David profile avatar insertion failed")
+if 'class="topbar-profile"' in html or 'lab-duo-david.png' in html: raise SystemExit("Topbar profile picture must remain removed")
 if html.count('class="bottom-nav"') != 1: raise SystemExit("Bottom navigation structure changed")
 if "observeContentChanges();" not in read("modules/emry-positioner.js"):
     raise SystemExit("Adaptive Emry observer was not installed")
