@@ -1,14 +1,23 @@
 # Merdd – STEM Hub
 
-Independent STEM learning platform.
+Merdd is an independent STEM learning platform created by David for Nigerian high-school students.
 
-## Deployment
+## Production deployment
 
 - Cloudflare Pages project: `merdd`
+- Production URL: https://merdd.pages.dev
 - Production branch: `main`
-- Build process: extracts `Merdd-Labs-v10-release-candidate.zip`, locates the included `public/` directory, and publishes its contents.
-- The GitHub Pages workflow is retained as a separate deployment path.
+- Build process: extracts `Merdd-Labs-v10-release-candidate.zip`, applies the verified deployment patches, and publishes the resulting `public/` directory.
 
-## Important status
+## Shared synchronization service
 
-The frontend deployment does not imply that the Cloudflare API Worker, authentication, database, or live synchronization are deployed. Those services must be configured and verified separately.
+- Cloudflare Worker: `merdd-lab-sync`
+- Durable Object: `LabRoom` using the existing SQLite namespace.
+- The Worker verifies the shared passcode, manages access sessions, and synchronizes supported shared records.
+- Research metadata and immutable, versioned manuscript chunks are supported. Other supported records include derivations, experiments, progress, quiz/game scores, and supported map/body runs.
+- Graph, Geometry, and Whiteboard work remain device-local.
+- The existing secret and Durable Object bindings are retained across Worker deployments.
+
+## Platform scope
+
+Merdd uses one workspace and identifies David as its sole creator. Streaks, leagues, and achievement certificates are not part of the platform. This does not remove legitimate examination names or qualifications from educational content.
