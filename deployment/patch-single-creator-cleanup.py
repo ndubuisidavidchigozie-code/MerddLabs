@@ -45,10 +45,10 @@ def intro(s):
 change("modules/intro.js", intro)
 
 def about(s):
-    a = s.find("      '<section class=\"about-hero card\\">")
-    b = s.find("      '<section class=\\"section-block vault-section\\"", a)
+    a = s.find("      '<section class=\"about-hero card\">")
+    b = s.find("      '<section class=\"section-block vault-section\"", a)
     if a < 0 or b < 0: raise SystemExit("About page anchors changed; refusing unsafe rewrite.")
-    single = "      '<section class=\"about-hero card\\"><div class=\"about-hero-orbit\\" aria-hidden=\\"true\\"><span>∑</span><i></i></div><div class=\"about-hero-copy\\"><p class=\\"eyebrow\\">MERDD LABS · ABOUT</p><h1>Created by David</h1><p class=\\"about-motto\\">An independent STEM learning platform built around curiosity, rigorous thinking and practical exploration.</p><p class=\\"about-intro\\">Merdd brings scientific research, coding, physics, mathematics and technical problem-solving into one learning workspace.</p></div><div class=\"about-hero-footer\\"><span class=\\"about-status-dot\\"></span><span>Built around questions, not shortcuts</span></div></section>' +\n"
+    single = "      '<section class=\"about-hero card\"><div class=\"about-hero-orbit\" aria-hidden=\"true\"><span>∑</span><i></i></div><div class=\"about-hero-copy\"><p class=\"eyebrow\">MERDD LABS · ABOUT</p><h1>Created by David</h1><p class=\"about-motto\">An independent STEM learning platform built around curiosity, rigorous thinking and practical exploration.</p><p class=\"about-intro\">Merdd brings scientific research, coding, physics, mathematics and technical problem-solving into one learning workspace.</p></div><div class=\"about-hero-footer\"><span class=\"about-status-dot\"></span><span>Built around questions, not shortcuts</span></div></section>' +\\n"
     return s[:a] + single + s[b:]
 change("modules/about.js", about)
 
