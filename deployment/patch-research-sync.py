@@ -148,3 +148,35 @@ _css += r"""
  .research-page .research-editor>.row.spread{left:12px!important;right:12px!important}
 }
 """
+
+
+# Keep editor keystrokes out of the application-wide delegated input dispatcher.
+# Direct, form-scoped autosave avoids module-boundary work on every key event.
+_editor_path = _public / "modules" / "research.js"
+_editor = _editor_path.read_text(encoding="utf-8")
+_editor = _editor.replace(
+    'data-submit="research-form" data-input="research-editor-field"',
+    'data-submit="research-form"',
+    1
+)
+if 'data-input="research-editor-field"' in _editor:
+    raise SystemExit("Keyboard stability: delegated research input hook remains")
+_old_after = "M.afterRender.research = function () { renderList(); addPdfActions(); };"
+_new_after = """M.afterRender.research = function () {
+    renderList();
+    addPdfActions();
+    var form = editorForm();
+    if (form && !form.__merddDirectAutosaveBound) {
+      form.__merddDirectAutosaveBound = true;
+      form.addEventListener('input', function () {
+        if (!M._researchEditor || !M._researchDoc || !form.isConnected) return;
+        captureEditor(form);
+        scheduleAutosave();
+      }, {passive:true});
+    }
+  };"""
+if _old_after not in _editor:
+    raise SystemExit("Keyboard stability: research afterRender hook not found")
+_editor = _editor.replace(_old_after, _new_after, 1)
+_editor_path.write_text(_editor, encoding="utf-8")
+print("Applied direct research-editor autosave listener to preserve Android keyboard focus.")
