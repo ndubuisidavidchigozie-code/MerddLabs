@@ -180,3 +180,43 @@ if _old_after not in _editor:
 _editor = _editor.replace(_old_after, _new_after, 1)
 _editor_path.write_text(_editor, encoding="utf-8")
 print("Applied direct research-editor autosave listener to preserve Android keyboard focus.")
+
+
+# Remove public scholarly discovery entirely. Merdd Research search is local-library-only.
+from pathlib import Path as _Path
+import re as _re
+_finder_path = _public / "modules" / "research.js"
+_finder_source = _finder_path.read_text(encoding="utf-8")
+
+def _replace_js_function(source, pattern, replacement, label):
+    updated, count = _re.subn(pattern, replacement, source, count=1, flags=_re.S)
+    if count != 1:
+        raise SystemExit("Merdd local-only research search: could not safely patch " + label)
+    return updated
+
+_finder_source = _replace_js_function(
+    _finder_source,
+    r"  function renderDiscovery\(\) \{.*?(?=\n  function renderManager\()",
+    "  function renderDiscovery() { return ''; }",
+    "external discovery interface"
+)
+_finder_source = _replace_js_function(
+    _finder_source,
+    r"  actions\['research-use-citation'\] = async function \(target\) \{.*?(?=\n  submits\['research-form'\])",
+    "  actions['research-use-citation'] = function () { M.toast('External scholarly results are disabled. Use papers published in the Merdd library.'); };",
+    "external citation import action"
+)
+_finder_source = _replace_js_function(
+    _finder_source,
+    r"  submits\['research-discovery-form'\] = async function \(form,event\) \{.*?(?=\n  M\.beforeLeave\.research)",
+    "  submits['research-discovery-form'] = function (form,event) { if (event) event.preventDefault(); M.toast('External scholarly search is disabled. Search the Merdd library only.'); };",
+    "external network search handler"
+)
+_finder_source = _finder_source.replace(
+    "No saved Merdd research matches. Start a local document below, or search scholarly metadata above. External results contain metadata only.",
+    "No saved Merdd research matches. Start a document or search the Merdd library."
+)
+if "api.crossref.org" in _finder_source or "External scholarly metadata" in _finder_source or "Searching a public scholarly metadata index" in _finder_source:
+    raise SystemExit("Merdd local-only research search: external scholarly search code remains")
+_finder_path.write_text(_finder_source, encoding="utf-8")
+print("Disabled all external scholarly search and citation-import paths; Merdd Research now searches only records stored in Merdd.")
