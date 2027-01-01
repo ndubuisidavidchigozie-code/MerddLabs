@@ -10,9 +10,8 @@ sw = sw_path.read_text(encoding="utf-8")
 sw, count = re.subn(r"var CACHE_NAME = 'merdd-lab-shell-v\d+';", "var CACHE_NAME = 'merdd-lab-shell-v65';", sw, count=1)
 assert count == 1, "service-worker cache version was not found"
 
-# Avoid downloading the entire research atlas and large optional libraries during
-# service-worker installation. These assets remain network-accessible and are
-# cached naturally when a feature actually requests them.
+# Avoid downloading the full research atlas and large optional libraries during
+# service-worker installation. Assets remain available on demand.
 start = sw.index("var CORE_ASSETS = [")
 end = sw.index("\n];", start) + 3
 block = sw[start:end]
@@ -23,9 +22,7 @@ for asset in paths:
         continue
     if asset == "./vendor/mathjax-3.2.2/es5/tex-chtml.js":
         continue
-    if asset.startswith("./vendor/pdfmake-"):
-        continue
-    if asset.startswith("./vendor/maplibre-gl-"):
+    if asset.startswith("./vendor/pdfmake-") or asset.startswith("./vendor/maplibre-gl-"):
         continue
     if asset in ("./vendor/jsxgraphcore-1.14.3.js", "./vendor/nerdamer-2.0.1.js"):
         continue
@@ -38,7 +35,7 @@ for i in range(0, len(kept), 4):
 lines.append("];")
 sw = sw[:start] + "\n".join(lines) + sw[end:]
 
-# MathJax's font manifest can contain many assets; cache fonts only as needed.
+# Defer the MathJax font manifest and its many assets until the feature needs them.
 old = """    return cache.addAll(CORE_ASSETS.map(function (asset) { return new Request(asset, {cache: 'reload'}); })).then(function () {
       return cache.match(MATHJAX_MANIFEST).then(function (response) {
         if (!response) throw new Error('The local MathJax asset manifest is missing.');
@@ -47,9 +44,8 @@ old = """    return cache.addAll(CORE_ASSETS.map(function (asset) { return new R
         if (!Array.isArray(assets)) throw new Error('The local MathJax asset manifest is invalid.');
         return cache.addAll(assets.map(function (asset) { return new Request(asset, {cache: 'reload'}); }));
       });
-    }).then(function () { return self.skipWaiting(); });"""
-new = """    return cache.addAll(CORE_ASSETS.map(function (asset) { return new Request(asset, {cache: 'reload'}); }))
-      .then(function () { return self.skipWaiting(); });"""
+    });"""
+new = """    return cache.addAll(CORE_ASSETS.map(function (asset) { return new Request(asset, {cache: 'reload'}); }));"""
 assert sw.count(old) == 1, "service-worker install cache block did not match"
 sw = sw.replace(old, new, 1)
 sw_path.write_text(sw, encoding="utf-8")
