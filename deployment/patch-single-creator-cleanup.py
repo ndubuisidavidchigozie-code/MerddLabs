@@ -288,6 +288,16 @@ if "migrateRetiredStorage();" not in s:
                 "  migrateRetiredStorage();\n  M.store = {read:scopedRead, write:scopedWrite, remove:scopedRemove};")
 p.write_text(s,encoding="utf-8")
 
+# There is one workspace only. Disable the old profile-switch pathway and update its fallback screen.
+s = p.read_text(encoding="utf-8")
+s, switch_count = re.subn(r"  function switchProfile\\(\\) \\{.*?\\n  \\}\\n  function clear\\(\\)", "  function switchProfile() { return false; }\\n  function clear()", s, count=1, flags=re.S)
+if switch_count != 1: raise SystemExit("Could not disable the retired profile-switch pathway safely.")
+s = s.replace('small>PERSONAL WORKSPACE</small>', 'small>MERDD WORKSPACE</small>')
+s = s.replace('<p class="eyebrow">PROFILE SELECTION</p>', '<p class="eyebrow">WORKSPACE ACCESS</p>')
+s = s.replace('<h1 id="profile-title">Who’s entering the lab?</h1>', '<h1 id="profile-title">Open your workspace</h1>')
+s = s.replace('alt="M+D"', 'alt="Merdd mark"')
+p.write_text(s,encoding="utf-8")
+
 p = root / "modules/legal.js"
 s = p.read_text(encoding="utf-8")
 replacements = [
@@ -388,7 +398,7 @@ left = []
 for p in root.rglob("*"):
     if p.is_file():
         try:
-            if re.search(r"mercy|streak|league", p.read_text(encoding="utf-8"), re.I):
+            if re.search(r"mercy|lab[- ]duo|streak|league|modules/certificates|certificates\\.css|certificates-page|cert-status|cert-preview", p.read_text(encoding="utf-8"), re.I):
                 left.append(str(p.relative_to(root)))
         except (UnicodeDecodeError, OSError):
             pass
