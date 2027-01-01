@@ -138,8 +138,8 @@ for rel in ["modules/home.js", "modules/error-boundaries.js"]:
     s = s.replace("Meet David and Mercy, and explore the Theoretical Vault.",
                   "Explore Merdd and the Theoretical Vault.")
     s = s.replace("Exam practice", "Question archive")
-    # Hide old route labels; the route handlers are no longer loaded.
-    s = re.sub(r".{0,100}data-view=\"(?:quiz|practice|mistake-bank)\".{0,180}", "", s)
+    s = s.replace('<button class="feature-card card" type="button" data-view="quiz"><span class="feature-icon">▣</span><strong>Exam practice</strong><span class="small-note">Source-cited questions; no invented past-paper years.</span></button>', '')
+    s = s.replace('<button class="feature-card card" type="button" data-view="about"><span class="feature-icon">∴</span><strong>The Lab Duo</strong><span class="small-note">Meet David and Mercy, and explore the Theoretical Vault.</span></button>', '<button class="feature-card card" type="button" data-view="about"><span class="feature-icon">∴</span><strong>About Merdd</strong><span class="small-note">Explore Merdd and the Theoretical Vault.</span></button>')
     write(rel, s)
 
 # Syntax and structural guardrails.
