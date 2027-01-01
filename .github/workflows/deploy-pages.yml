@@ -1,0 +1,63 @@
+name: Deploy Merdd to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Merdd-Labs-v10-release-candidate.zip'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract release archive
+        run: |
+          set -euo pipefail
+          test -f Merdd-Labs-v10-release-candidate.zip
+          unzip -q Merdd-Labs-v10-release-candidate.zip -d extracted
+          INDEX_FILE="$(find extracted -type f -path '*/public/index.html' -print -quit)"
+          if [ -z "$INDEX_FILE" ]; then
+            echo "Could not find a public/index.html inside the release archive."
+            find extracted -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+          PUBLIC_DIR="$(dirname "$INDEX_FILE")"
+          mkdir -p dist
+          cp -a "$PUBLIC_DIR"/. dist/
+          test -f dist/index.html
+          touch dist/.nojekyll
+          echo "Published static files from: $PUBLIC_DIR"
+          echo "File count: $(find dist -type f | wc -l)"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
