@@ -13,7 +13,7 @@ append('emry.css',r"""
 append('styles.css',r"""
 /* Narrow-screen edge cases and deliberately wide scientific data tables. */
 #view-root table{display:block;width:100%;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch}
-#view-root .periodic-table-grid{display:grid;width:100%;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch}
+#view-root .periodic-table-scroll{display:block;width:100%;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch}#view-root .periodic-table-grid{width:max-content;min-width:1190px;max-width:none;overflow:visible}
 #view-root :is(.pm-table,.pl-table){display:block;width:100%;min-width:0;max-width:100%;overflow-x:auto}
 .topbar,.topbar>*{min-width:0;max-width:100%}.topbar{width:100%;box-sizing:border-box}
 #view-root :is(.feature-grid,.stat-grid,.tool-grid,.game-grid,.form-grid,.two-col,.three-col){min-width:0;max-width:100%}
