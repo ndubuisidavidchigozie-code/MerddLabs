@@ -11,7 +11,7 @@ _editor_path = _public / "modules" / "research.js"
 _editor = _editor_path.read_text(encoding="utf-8")
 
 def _replace_function(source, name, replacement):
-    pattern = r"  function " + _re.escape(name) + r"\\([^\\n]*\\) \\{.*?(?=\\n  function |\\n  M\\.|\\n  window\\.|\\n\\})"
+    pattern = r"  function " + _re.escape(name) + r"\([^)]*\) \{.*?(?=\n  function |\n  M\.|\n  window\.|\n\})"
     updated, count = _re.subn(pattern, replacement.rstrip(), source, count=1, flags=_re.S)
     if count != 1:
         raise SystemExit("Simple research editor: could not safely replace " + name)
