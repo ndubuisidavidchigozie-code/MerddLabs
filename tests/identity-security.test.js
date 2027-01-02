@@ -71,6 +71,6 @@ test("display names are globally unique after Unicode, whitespace and case norma
   assert.ok(room.includes('WHERE display_name_key = ?'));
   assert.ok(room.includes('throw new RoomError(409, "display_name_taken")'));
   assert.ok(room.includes('WHERE display_name_key=? AND id<>?'));
-  assert.ok(room.includes('UNIQUE constraint failed: merdd_users\\\\.display_name_key'));
+  assert.ok(room.includes('UNIQUE constraint failed: merdd_users\\.display_name_key'));
   assert.ok(room.includes('display_name_taken" }, 409'));
 });
