@@ -349,6 +349,8 @@ def remove_quest_surfaces():
         "./mistake-bank.css",
         "./data/exam-practice.json",
         "./data/merdd-quest-seed.json",
+        "./data/practice-questions.json",
+        "./data/nigeria-atlas-practice.json",
     ]:
         sw = sw.replace("'" + item + "', ", "").replace("'" + item + "',", "")
         sw = sw.replace('"' + item + '", ', "").replace('"' + item + '",', "")
@@ -368,10 +370,127 @@ def remove_quest_surfaces():
         "mistake-bank.css",
         "data/exam-practice.json",
         "data/merdd-quest-seed.json",
+        "data/practice-questions.json",
+        "data/nigeria-atlas-practice.json",
     ]:
         path = root / rel
         if path.exists():
             path.unlink()
+
+def remove_atlas_quiz():
+    maps = read("modules/maps.js")
+
+    for line in [
+        "  var zoneNames = ['North Central', 'North East', 'North West', 'South East', 'South South', 'South West'];\n",
+        "  var HISTORY_KEY = 'merdd_atlas_quiz_v1';\n",
+        "  var QUIZ_SECONDS = 90;\n",
+        "  var QUIZ_QUESTIONS = 5;\n",
+        "  var timerHandle = null;\n",
+        "  M.atlasQuiz = M.atlasQuiz || {active:false, completed:false};\n",
+        "  M.nigeriaAtlasPractice = M.nigeriaAtlasPractice || null;\n",
+    ]:
+        if line not in maps:
+            raise SystemExit("Atlas question removal anchor missing: " + line.strip())
+        maps = maps.replace(line, "", 1)
+
+    maps, count = re.subn(
+        r"(?m)^\s*\{name:'Original Atlas evidence practice'.*?\},\n",
+        "",
+        maps,
+    )
+    if count != 1:
+        raise SystemExit("Atlas practice source-register entry was not removed exactly once")
+
+    def remove_function(source, name):
+        pattern = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\) \{.*?^  \}\n"
+        result, removed = re.subn(pattern, "", source, count=1)
+        if removed != 1:
+            raise SystemExit("Could not remove retired Atlas function: " + name)
+        return result
+
+    for name in [
+        "quizHistory", "quizHistorySummary", "currentQuizQuestion", "quizChoices",
+        "renderQuiz", "allStates", "shuffle", "makeQuestion", "makeAtlasPracticeQuestion",
+        "startQuiz", "resumeQuiz", "answerQuiz", "nextQuizQuestion", "stopQuiz",
+        "finishQuiz", "renderQuizIntoPage", "selectFromMap",
+    ]:
+        maps = remove_function(maps, name)
+
+    maps = maps.replace(
+        " + (M.atlasQuiz && M.atlasQuiz.active && M.atlasQuiz.mode === 'map' ? '<p class=\"atlas-map-hint\" role=\"status\">Map challenge is active: tap a state boundary to answer.</p>' : '')",
+        "",
+    )
+    maps = maps.replace(
+        "    if (M.atlasQuiz && M.atlasQuiz.active && M.atlasQuiz.mode === 'map') answerQuiz(name);\n",
+        "",
+    )
+    maps = maps.replace(
+        "        if (M.atlasQuiz && M.atlasQuiz.active && M.atlasQuiz.mode === 'map' && stateFeature) {\n"
+        "          if (stateFeature.properties.shapeName) selectFromMap(stateFeature.properties.shapeName);\n"
+        "          return;\n"
+        "        }\n",
+        "",
+    )
+    maps = maps.replace(
+        "selectFromMap(stateFeature.properties.shapeName)",
+        "setSelectedState(stateFeature.properties.shapeName)",
+    )
+    maps = re.sub(r"(?m)^  actions\['atlas-quiz-[^\n]+\n", "", maps)
+    maps = maps.replace("      renderQuiz() +\n", "")
+    old_wrapper = (
+        "  M.views.maps = function () {\n"
+        "    var html = atlasBaseMapsView(), quizMarkup = renderQuiz();\n"
+        "    html = html.replace(quizMarkup, quizMarkup + renderHistory());\n"
+        "    return html.replace('</aside></div>', mineralFilterPanel() + '</aside></div>');\n"
+        "  };\n"
+    )
+    new_wrapper = (
+        "  M.views.maps = function () {\n"
+        "    var html = atlasBaseMapsView();\n"
+        "    html = html.replace('<div class=\"atlas-lower-grid\">', renderHistory() + '<div class=\"atlas-lower-grid\">');\n"
+        "    return html.replace('</aside></div>', mineralFilterPanel() + '</aside></div>');\n"
+        "  };\n"
+    )
+    if old_wrapper not in maps:
+        raise SystemExit("Atlas map wrapper anchor missing")
+    maps = maps.replace(old_wrapper, new_wrapper, 1)
+    maps = maps.replace("    renderQuizIntoPage();\n", "")
+    maps = maps.replace("    clearInterval(timerHandle); timerHandle = null;\n", "")
+    maps = maps.replace(
+        "    if (M.atlasQuiz && M.atlasQuiz.active) { M.atlasQuiz.active=false; M.atlasQuiz.paused=true; }\n",
+        "",
+    )
+    maps = maps.replace(
+        "    M.atlasQuiz = {active:false,completed:false,paused:false,stopped:false};\n",
+        "",
+    )
+    maps = re.sub(
+        r"(?m)^  loadData\('./data/nigeria-atlas-practice\.json'.*\n",
+        "",
+        maps,
+    )
+
+    if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", maps, re.I):
+        raise SystemExit("Question-based Atlas code remains in modules/maps.js")
+    write("modules/maps.js", maps)
+
+    css = read("maps.css")
+    css = "".join(
+        line for line in css.splitlines(keepends=True)
+        if not re.search(r"\.atlas-(?:map-hint|quiz|performance)", line)
+    )
+    write("maps.css", css)
+
+    practice_data = root / "data/nigeria-atlas-practice.json"
+    if practice_data.exists():
+        practice_data.unlink()
+
+    sw = read("sw.js")
+    sw = sw.replace("'./data/nigeria-atlas-practice.json', ", "")
+    sw = sw.replace('"./data/nigeria-atlas-practice.json", ', "")
+    if "nigeria-atlas-practice.json" in sw:
+        raise SystemExit("Retired Atlas question dataset remains in service-worker precache")
+    write("sw.js", sw)
 
 def patch_copy():
     home = read("modules/home.js")
@@ -687,6 +806,7 @@ def main():
     patch_research()
     patch_account_scopes()
     remove_quest_surfaces()
+    remove_atlas_quiz()
     patch_copy()
 
     # Fail closed if obsolete destinations or fixed-name author restrictions remain.
@@ -699,7 +819,7 @@ def main():
         raise SystemExit("Fixed-name research author validation remains")
     if "M.Profiles.current()" in read("modules/flashcards-store.js"):
         raise SystemExit("Flashcards still use a display name as the storage key")
-    print("Account personalization, account-scoped storage, non-destructive legacy handling, and Quest removal applied.")
+    print("Account personalization, account-scoped storage, non-destructive legacy handling, and complete question-feature removal applied.")
 
 if __name__ == "__main__":
     main()
