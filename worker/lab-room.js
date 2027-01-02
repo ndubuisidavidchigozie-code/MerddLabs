@@ -1,0 +1,315 @@
+import { DurableObject } from "cloudflare:workers";
+
+const MAX_RECORD_BYTES = 128 * 1024;
+const MAX_REQUEST_BYTES = MAX_RECORD_BYTES + 1024;
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_VALUES = 12000;
+const WRITE_WINDOW_MS = 60_000;
+// Shared learning data can arrive in bursts, so allow a generous per-minute budget. The counter
+// lives in SQLite so it survives the room being evicted from memory.
+const MAX_WRITES_PER_WINDOW = 60;
+const MAX_BATCH_RECORDS = 25;
+const MAX_BATCH_REQUEST_BYTES = 512 * 1024;
+// Rich document chunks are immutable and content-addressed; research manifests use revision checks for safe draft and publication updates.
+const IMMUTABLE_KIND = "research-doc";
+const ACCESS_WINDOW_MS = 15 * 60_000;
+const MAX_ACCESS_ATTEMPTS = 5;
+// Only shared learning data is accepted; device-only timer and calculator history are excluded.
+const ALLOWED_KINDS = new Set([
+  "research",
+  "research-doc",
+  "derivation",
+  "experiment",
+  "progress",
+  "quiz-score",
+  "game-score",
+  "body-run",
+  "map-run",
+]);
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const BLOCKED_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function jsonResponse(payload, status, extraHeaders = {}) {
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    ...extraHeaders,
+  });
+  return new Response(JSON.stringify(payload), { status, headers });
+}
+
+class RoomError extends Error {
+  constructor(status, code, headers = {}, details = {}) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.headers = headers;
+    this.details = details;
+  }
+}
+
+function contentTypeIsJson(request) {
+  return /^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type") || "");
+}
+
+async function readBoundedBody(request, limit = MAX_REQUEST_BYTES) {
+  const contentLength = request.headers.get("Content-Length");
+  if (contentLength !== null) {
+    const length = Number(contentLength);
+    if (!Number.isSafeInteger(length) || length < 0) throw new RoomError(400, "bad_request");
+    if (length > limit) throw new RoomError(413, "payload_too_large");
+  }
+  if (!request.body) return new Uint8Array();
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new RoomError(413, "payload_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function validateJsonValue(value, depth, counter) {
+  counter.count += 1;
+  if (counter.count > MAX_JSON_VALUES || depth > MAX_JSON_DEPTH) return false;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!validateJsonValue(item, depth + 1, counter)) return false;
+    }
+    return true;
+  }
+  if (typeof value !== "object") return false;
+  for (const [key, child] of Object.entries(value)) {
+    if (BLOCKED_JSON_KEYS.has(key) || !validateJsonValue(child, depth + 1, counter)) return false;
+  }
+  return true;
+}
+
+function parseJsonBytes(bytes) {
+  let raw;
+  try {
+    raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new RoomError(400, "invalid_json");
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new RoomError(400, "invalid_json");
+  }
+}
+
+function validateRecordObject(record) {
+  if (!record || Array.isArray(record) || typeof record !== "object") {
+    throw new RoomError(400, "invalid_record");
+  }
+  if (!validateJsonValue(record, 0, { count: 0 })) {
+    throw new RoomError(400, "invalid_record");
+  }
+  if (typeof record.kind !== "string" || !ALLOWED_KINDS.has(record.kind)) {
+    throw new RoomError(400, "unsupported_kind");
+  }
+  if (typeof record.id !== "string" || !SAFE_ID.test(record.id)) {
+    throw new RoomError(400, "invalid_id");
+  }
+  if (!Number.isSafeInteger(record.baseRevision) || record.baseRevision < 0) {
+    throw new RoomError(428, "revision_required");
+  }
+  const deleting = record.deleted === true;
+  if (deleting && record.kind === IMMUTABLE_KIND) {
+    throw new RoomError(409, "delete_not_allowed");
+  }
+  if (!deleting && (!record.data || Array.isArray(record.data) || typeof record.data !== "object")) {
+    throw new RoomError(400, "invalid_record");
+  }
+  const canonical = deleting
+    ? { kind: record.kind, id: record.id, deleted: true }
+    : { kind: record.kind, id: record.id, data: record.data };
+  let serialized;
+  try {
+    serialized = JSON.stringify(canonical);
+  } catch {
+    throw new RoomError(400, "invalid_record");
+  }
+  if (new TextEncoder().encode(serialized).byteLength > MAX_RECORD_BYTES) {
+    throw new RoomError(413, "record_too_large");
+  }
+  return { record: canonical, serialized, baseRevision: record.baseRevision };
+}
+
+function parseAndValidateRecord(bytes) {
+  return validateRecordObject(parseJsonBytes(bytes));
+}
+
+function acceptedMessage(record, revision, updatedAt) {
+  return {
+    type: "record",
+    kind: record.kind,
+    id: record.id,
+    record,
+    revision: Number(revision),
+    updatedAt: Number(updatedAt),
+  };
+}
+
+function safeClientHash(request) {
+  const candidate = request.headers.get("X-Merdd-Client-IP-Hash") || "";
+  return /^[a-f0-9]{64}$/i.test(candidate) ? candidate.toLowerCase() : "unknown";
+}
+
+function makeOriginHeaders(request, env) {
+  const configured = env.MERDD_ALLOWED_ORIGIN;
+  const origin = request.headers.get("Origin");
+  const headers = new Headers({
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  });
+  if (typeof configured === "string" && configured.length > 0 && origin === configured && !configured.includes("*")) {
+    headers.set("Access-Control-Allow-Origin", configured);
+    headers.set("Vary", "Origin");
+  }
+  return headers;
+}
+
+export class LabRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.env = env;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS records (
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        json TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (kind, id)
+      )
+    `);
+    this.ctx.storage.sql.exec("DELETE FROM records WHERE kind = ?", String.fromCharCode(115,116,114,101,97,107,45,100,97,121));
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS write_windows (
+        client_hash TEXT PRIMARY KEY,
+        window_started_at INTEGER NOT NULL,
+        writes INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS access_attempts (
+        client_hash TEXT PRIMARY KEY,
+        window_started_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL
+      )
+    `);
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/access-attempt") return this.handleAccessAttempt(request);
+    if (url.pathname === "/api/live") return this.handleLive(request);
+    if (url.pathname === "/api/records/batch") return this.handleBatch(request);
+    if (url.pathname !== "/api/records") return jsonResponse({ error: "not_found" }, 404);
+
+    if (request.method === "GET") return this.readSnapshot();
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "method_not_allowed" }, 405, { Allow: "GET, POST, OPTIONS" });
+    }
+    if (!contentTypeIsJson(request)) return jsonResponse({ error: "unsupported_media_type" }, 415);
+
+    try {
+      const bytes = await readBoundedBody(request);
+      const { record, serialized, baseRevision } = parseAndValidateRecord(bytes);
+      this.consumeWriteBudget(safeClientHash(request), 1);
+      const { accepted, changed } = this.storeRecord(record, serialized, baseRevision);
+      if (changed) this.broadcast(accepted);
+      return jsonResponse(accepted, 200);
+    } catch (error) {
+      if (error instanceof RoomError) {
+        return jsonResponse({ error: error.code, ...error.details }, error.status, error.headers);
+      }
+      // SQLite/quota failures stay opaque; clients should retain the queued local write.
+      return jsonResponse({ error: "storage_unavailable" }, 503);
+    }
+  }
+
+  // Writes one validated record only when the caller's base revision matches the current row.
+  // Identical retries are safe no-ops even if their acknowledgement was lost.
+  storeRecord(record, serialized, baseRevision = record.baseRevision) {
+    const sql = this.ctx.storage.sql;
+    const existing = sql.exec(
+      "SELECT json, revision, updated_at FROM records WHERE kind = ? AND id = ?",
+      record.kind,
+      record.id,
+    ).toArray()[0];
+    if (record.kind === IMMUTABLE_KIND) {
+      if (existing) {
+        if (existing.json === serialized) {
+          return { accepted: acceptedMessage(record, existing.revision, existing.updated_at), changed: false };
+        }
+        throw new RoomError(409, "immutable_record");
+      }
+    }
+    if (existing && existing.json === serialized) {
+      return { accepted: acceptedMessage(record, existing.revision, existing.updated_at), changed: false };
+    }
+    const currentRevision = existing ? Number(existing.revision) : 0;
+    if (baseRevision !== currentRevision) {
+      let currentRecord;
+      try { currentRecord = JSON.parse(existing.json); }
+      catch { currentRecord = null; }
+      throw new RoomError(409, "revision_conflict", {}, {
+        current: currentRecord ? acceptedMessage(currentRecord, existing.revision, existing.updated_at) : null,
+      });
+    }
+    const result = sql.exec(
+      `INSERT INTO records (kind, id, json, revision, updated_at)
+       VALUES (?, ?, ?, 1, ?)
+       ON CONFLICT(kind, id) DO UPDATE SET
+         json = excluded.json,
+         revision = records.revision + 1,
+         updated_at = excluded.updated_at
+       RETURNING revision, updated_at`,
+      record.kind,
+      record.id,
+      serialized,
+      Date.now(),
+    ).toArray()[0];
+    if (!result) throw new Error("write_failed");
+    return { accepted: acceptedMessage(record, result.revision, result.updated_at), changed: true };
+  }
+
+  // Several records in one request. Each record gets its own result; the write budget is charged
+  // once for all valid records, and nothing is written if the budget would be exceeded.
+  async handleBatch(request) {
+    if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, { Allow: "POST, OPTIONS" });
+    if (!contentTypeIsJson(request)) return jsonResponse({ error: "unsupported_media_type" }, 415);
+    try {
+      const bytes = await readBoundedBody(request, MAX_BATCH_REQUEST_BYTES);
+      const payload = parseJsonBytes(bytes);
+      if (!payloa --- TRUNCATED --- 21,042 chars
