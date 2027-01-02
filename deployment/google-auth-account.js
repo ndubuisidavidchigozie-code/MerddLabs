@@ -43,20 +43,36 @@
     if (stylesAdded) return;
     stylesAdded = true;
     var style = document.createElement('style');
-    style.textContent = [
-      '.account-screen{z-index:10002}.account-card{width:min(100%,560px);max-height:min(92dvh,900px);overflow:auto}',
-      '.account-google-slot{display:flex;justify-content:center;min-height:48px;margin:24px 0 12px}',
-      '.account-separator{display:flex;align-items:center;gap:12px;color:#8295ad;font-size:.72rem;margin:18px 0}',
-      '.account-separator:before,.account-separator:after{content:"";height:1px;background:rgba(148,163,184,.2);flex:1}',
-      '.account-register{display:grid;gap:14px;margin-top:18px}.account-register[hidden]{display:none}',
-      '.account-avatar-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}',
-      '.account-avatar-option{display:grid;gap:5px;justify-items:center;padding:7px 3px;border:1px solid rgba(125,211,252,.17);border-radius:12px;background:rgba(255,255,255,.035);color:#cbd5e1;font-size:.65rem;cursor:pointer}',
-      '.account-avatar-option[aria-pressed=true]{border-color:#3b82f6;background:rgba(59,130,246,.18);box-shadow:0 0 0 1px rgba(59,130,246,.28)}\n      '.account-admin-open{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.12);color:#dbeafe;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer}\n      '.account-admin-avatar{width:28px;height:28px;display:block;border-radius:50%;object-fit:cover;border:1px solid rgba(125,211,252,.55)}\n      '.account-admin-panel{width:min(100%,760px);max-height:min(94dvh,920px);overflow:auto}\n      '.account-admin-toolbar{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}\n      '.account-admin-list{display:grid;gap:10px;margin-top:14px}\n      '.account-admin-user{display:flex;gap:11px;align-items:center;padding:12px;border:1px solid rgba(148,163,184,.18);border-radius:14px;background:rgba(255,255,255,.035)}\n      '.account-admin-user-main{min-width:0;flex:1}.account-admin-user-main strong{display:block;overflow-wrap:anywhere}.account-admin-user-main small{display:block;color:#94a3b8;overflow-wrap:anywhere;margin-top:3px}\n      '.account-admin-user-actions{display:flex;gap:6px;flex-wrap:wrap}.account-admin-user-actions button,.account-admin-toolbar button{border:1px solid rgba(148,163,184,.24);border-radius:10px;padding:8px 10px;background:#17243a;color:#dbeafe;cursor:pointer;font-size:.75rem}\n      '.account-admin-danger{border-color:rgba(248,113,113,.45)!important;color:#fecaca!important}.account-admin-status{font-size:.68rem;color:#9bb0c9;margin-top:3px}\n      '.account-admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;border:1px solid rgba(125,211,252,.4);background:#0a0e17}\n      '.account-admin-close{float:right;border:0;background:transparent;color:#cbd5e1;font-size:1.3rem;cursor:pointer}\n      '.account-admin-note{color:#94a3b8;font-size:.78rem;line-height:1.5}.account-admin-file{display:none}\n      '@media(max-width:480px){.account-admin-user{align-items:flex-start;flex-wrap:wrap}.account-admin-user-actions{width:100%;padding-left:53px}.account-admin-user-actions button{flex:1}}',
-      '.account-avatar-art{width:46px;height:46px;aspect-ratio:1;border-radius:50%;overflow:hidden;border:1px solid rgba(125,211,252,.34);box-shadow:0 3px 12px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.06);background-image:url("./avatars/avatar-symbol-sheet.webp");background-size:400% 500%;background-repeat:no-repeat;background-color:#0a0e17}',
-      '.account-error{color:#fca5a5;font-size:.82rem;min-height:1.2em}.account-email{font-size:.82rem;color:#9bb0c9;overflow-wrap:anywhere}',
-      '.account-actions{display:flex;gap:10px;align-items:center}.account-actions>*{flex:1}',
-      '@media(max-width:390px){.account-avatar-grid{gap:5px}.account-avatar-option{font-size:.58rem}.account-avatar-art{width:36px;height:36px}}'
-    ].join('');
+    style.textContent = `
+      .account-screen{z-index:10002}
+      .account-card{width:min(100%,560px);max-height:min(92dvh,900px);overflow:auto}
+      .account-google-slot{display:flex;justify-content:center;min-height:48px;margin:24px 0 12px}
+      .account-register{display:grid;gap:14px;margin-top:18px}
+      .account-avatar-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+      .account-avatar-option{display:grid;gap:5px;justify-items:center;padding:7px 3px;border:1px solid rgba(125,211,252,.17);border-radius:12px;background:rgba(255,255,255,.035);color:#cbd5e1;font-size:.65rem;cursor:pointer}
+      .account-avatar-option[aria-pressed=true]{border-color:#3b82f6;background:rgba(59,130,246,.18);box-shadow:0 0 0 1px rgba(59,130,246,.28)}
+      .account-avatar-art{width:46px;height:46px;aspect-ratio:1;border-radius:50%;overflow:hidden;border:1px solid rgba(125,211,252,.34);box-shadow:0 3px 12px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.06);background-image:url("./avatars/avatar-symbol-sheet.webp");background-size:400% 500%;background-repeat:no-repeat;background-color:#0a0e17}
+      .account-error{color:#fca5a5;font-size:.82rem;min-height:1.2em}
+      .account-email{font-size:.82rem;color:#9bb0c9;overflow-wrap:anywhere}
+      .account-admin-open{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.12);color:#dbeafe;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer}
+      .account-admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;border:1px solid rgba(125,211,252,.4);background:#0a0e17}
+      .account-admin-panel{width:min(100%,760px);max-height:min(94dvh,920px);overflow:auto}
+      .account-admin-toolbar{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}
+      .account-admin-list{display:grid;gap:10px;margin-top:14px}
+      .account-admin-user{display:flex;gap:11px;align-items:center;padding:12px;border:1px solid rgba(148,163,184,.18);border-radius:14px;background:rgba(255,255,255,.035)}
+      .account-admin-user-main{min-width:0;flex:1}
+      .account-admin-user-main strong{display:block;overflow-wrap:anywhere}
+      .account-admin-user-main small{display:block;color:#94a3b8;overflow-wrap:anywhere;margin-top:3px}
+      .account-admin-user-actions{display:flex;gap:6px;flex-wrap:wrap}
+      .account-admin-user-actions button,.account-admin-toolbar button{border:1px solid rgba(148,163,184,.24);border-radius:10px;padding:8px 10px;background:#17243a;color:#dbeafe;cursor:pointer;font-size:.75rem}
+      .account-admin-danger{border-color:rgba(248,113,113,.45)!important;color:#fecaca!important}
+      .account-admin-status{font-size:.68rem;color:#9bb0c9;margin-top:3px}
+      .account-admin-close{float:right;border:0;background:transparent;color:#cbd5e1;font-size:1.3rem;cursor:pointer}
+      .account-admin-note{color:#94a3b8;font-size:.78rem;line-height:1.5}
+      .account-admin-file{display:none}
+      @media(max-width:480px){.account-admin-user{align-items:flex-start;flex-wrap:wrap}.account-admin-user-actions{width:100%;padding-left:53px}.account-admin-user-actions button{flex:1}}
+      @media(max-width:390px){.account-avatar-grid{gap:5px}.account-avatar-option{font-size:.58rem}.account-avatar-art{width:38px;height:38px}}
+    `;
     document.head.appendChild(style);
   }
   function showScreen(markup) {
