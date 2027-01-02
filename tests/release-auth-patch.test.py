@@ -102,6 +102,12 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     if not account_client.is_file():
         raise SystemExit("Account client was not installed")
     account_text = account_client.read_text(encoding="utf-8")
+    if "var details = ' (HTTP '" in account_text or "message += details" in account_text:
+        raise SystemExit("Technical HTTP and diagnostic metadata must not be shown to users")
+    if "account_password_required:'Enter your Merdd account password to continue.'" not in account_text:
+        raise SystemExit("The account-password-required message is not human-readable")
+    if "authentication_unavailable:'Merdd could not complete sign-in right now." not in account_text:
+        raise SystemExit("The authentication-unavailable message is missing its plain-language explanation")
     for required_ui in ["function renderAvatarOptions()", "Choose your avatar", "Upload my profile picture", "Remove picture", "function handleAdminImageRemove()", "width:42px!important", 'type="file" accept="image/png,image/jpeg,image/webp"', "/api/admin/avatar"]:
         if required_ui not in account_text:
             raise SystemExit(f"Account client is missing the expected role-specific avatar flow: {required_ui}")
