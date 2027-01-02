@@ -10,16 +10,18 @@ pdf = pdf_path.read_text(encoding="utf-8")
 
 # Open the reader immediately. Loading the rich document and version history must
 # not be prerequisites for displaying the reader shell.
-import re
-open_match = re.search(r"""actions\\[['"]research-open['"]\\]\\s*=\\s*(?:async\\s+)?function\\s*\\(\\s*target\\s*\\)\\s*\\{""", research)
-if not open_match:
+open_marker = "actions['research-open']"
+start = research.find(open_marker)
+if start < 0:
     raise SystemExit("Could not locate the Research open action.")
-start = open_match.start()
+body_start = research.find("{", start + len(open_marker))
+if body_start < 0:
+    raise SystemExit("Could not locate the Research open action body.")
 end_candidates = [
-    research.find("\\n  function ", open_match.end()),
-    research.find("\\n  actions[", open_match.end()),
-    research.find("\\n  M.afterRender", open_match.end()),
-    research.find("\\n}());", open_match.end()),
+    research.find("\n  function ", body_start),
+    research.find("\n  actions[", body_start),
+    research.find("\n  M.afterRender", body_start),
+    research.find("\n}());", body_start),
 ]
 end_candidates = [value for value in end_candidates if value >= 0]
 end = min(end_candidates) if end_candidates else -1
