@@ -34,6 +34,7 @@ jobs:
           node --check worker/lab-room.js
           node --check worker/identity.js
           node --check worker/password.js
+          node --check worker/record-permissions.js
           node --check deployment/google-auth-account.js
       - name: Check v10 release patcher syntax
         run: python3 -m py_compile deployment/patch-google-auth.py
