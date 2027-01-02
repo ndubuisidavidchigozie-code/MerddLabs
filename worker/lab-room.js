@@ -677,7 +677,7 @@ export class LabRoom extends DurableObject {
         } else if (action === "CHANGE_AVATAR") {
           const ids = ["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"];
           if (!ids.includes(body.avatarId)) throw new RoomError(400, "invalid_avatar");
-          this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_id=?, updated_at=? WHERE id=?", body.avatarId, now, target.id);
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_id=?, avatar_data=NULL, updated_at=? WHERE id=?", body.avatarId, now, target.id);
         } else if (action === "CHANGE_DISPLAY_NAME") {
           const name = typeof body.displayName === "string" ? body.displayName.trim().replace(/\s+/g, " ") : "";
           if (name.length < 2 || name.length > 32 || !/^[\p{L}\p{N}][\p{L}\p{N} ._'’-]*$/u.test(name)) throw new RoomError(400, "invalid_display_name");
