@@ -11,7 +11,7 @@ pdf = pdf_path.read_text(encoding="utf-8")
 # Open the reader immediately. Loading the rich document and version history must
 # not be prerequisites for displaying the reader shell.
 open_marker = "actions['research-open']"
-start = research.find(open_marker)
+start = research.rfind(open_marker)
 if start < 0:
     raise SystemExit("Could not locate the Research open action.")
 body_start = research.find("{", start + len(open_marker))
