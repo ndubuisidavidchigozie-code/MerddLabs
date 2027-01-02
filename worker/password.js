@@ -12,7 +12,7 @@ const HASH_BYTES = 32;
 function encodeBase64Url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 function decodeBase64Url(value) {
@@ -31,7 +31,7 @@ export function validateAccountPassword(password) {
   return typeof password === "string"
     && password.length >= PASSWORD_MIN_LENGTH
     && password.length <= PASSWORD_MAX_LENGTH
-    && !/[\\u0000-\\u001f\\u007f]/.test(password);
+    && !/[\u0000-\u001f\u007f]/.test(password);
 }
 
 // Use the Workers-supported Node.js crypto implementation for PBKDF2.
