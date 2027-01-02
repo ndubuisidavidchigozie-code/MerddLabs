@@ -268,7 +268,14 @@
     }
   }
   function api(path, options) {
-    var token = path.indexOf('/api/admin/') === 0 && adminToken && Date.now() < adminTokenExpiresAt ? adminToken : storageRead(TOKEN_KEY);
+    var adminRequest = path.indexOf('/api/admin/') === 0;
+    if (adminRequest && (!adminToken || Date.now() >= adminTokenExpiresAt)) {
+      adminToken = ''; adminTokenExpiresAt = 0;
+      var panel = document.getElementById('merdd-admin-screen'); if (panel) panel.remove();
+      showAdminAuthenticationDialog();
+      return Promise.reject(new Error('administrator_reauthentication_required'));
+    }
+    var token = adminRequest ? adminToken : storageRead(TOKEN_KEY);
     var opts = options || {};
     opts.headers = Object.assign({'Authorization':'Bearer ' + token}, opts.headers || {});
     return window.fetch(endpoint + path, opts).then(async function (response) {
