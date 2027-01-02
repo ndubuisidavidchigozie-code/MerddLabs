@@ -292,7 +292,7 @@ _new_view = r"""
   inputs['emry-library-search'] = function (target) { M._emryLibraryQuery = target.value; var page = document.querySelector('.emry-library-page'); if (page) page.outerHTML = renderEmryLibrary(); };
   actions['emry-subject'] = function (target) { M._emryLibrarySubject = target.getAttribute('data-subject') || 'All subjects'; M.navigate('ai'); };
 """
-_fs = _fs.slice(0, _start) + _new_view + _fs.slice(_end)
+_fs = _fs[:_start] + _new_view + _fs[_end:]
 _finder2.write_text(_fs, encoding="utf-8")
 
 # Compact anchored menu: a bounded popover, never a full-screen sheet on phones.
