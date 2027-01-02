@@ -1,0 +1,42 @@
+name: Temporary Merdd UI source inspection
+
+on:
+  push:
+    branches: [feature/google-auth-rbac]
+    paths:
+      - '.github/workflows/inspect-ui-copy.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect UI source only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile,re
+          z=zipfile.ZipFile("Merdd-Labs-v10-release-candidate.zip")
+          targets=[n for n in z.namelist() if n.startswith("merdd-phase4/public/modules/") and n.endswith(".js")]
+          targets += ["merdd-phase4/public/index.html","merdd-phase4/cloudflare/worker.js","merdd-phase4/cloudflare/lab-room.js"]
+          pats={
+            "identity":re.compile(r"displayName|display_name|authorName|author_name|currentUser|currentAccount|Auth|accountId|userId",re.I),
+            "legacy":re.compile(r"David|Mercy|switch.?profile|profile.?switch|activeProfile|Profiles",re.I),
+            "quest":re.compile(r"MERDD.?QUEST|Merdd.?Quest|quest",re.I),
+            "feedback":re.compile(r"toast|alert|confirm|setStatus|aria-live|error|failed|could not|unable|try again|invalid|unavailable|not found|successfully",re.I),
+            "copy":re.compile(r"Welcome back|Good morning|Good afternoon|Good evening|Hello|Hi[,!]|your workspace|your account|your papers|your research|unlock|seamless|AI-powered",re.I),
+          }
+          print("TARGET_FILES",len(targets))
+          for name in targets:
+            try: data=z.read(name).decode("utf-8")
+            except: continue
+            for label,pat in pats.items():
+              rows=[(i,line.strip()[:260]) for i,line in enumerate(data.splitlines(),1) if pat.search(line)]
+              if rows:
+                print("GROUP",label,name,"count",len(rows))
+                for ln,line in rows[:12]: print(f"{ln}: {line}")
+          PY
