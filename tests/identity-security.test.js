@@ -45,6 +45,12 @@ test("deleted accounts are permanently blocked by verified Google email and subj
   assert.ok(room.includes("google_sub = ?"));
 });
 
+test("administrators can block an email before its first registration", () => {
+  assert.ok(room.includes("/internal/identity/block-email"));
+  assert.ok(room.includes("GOOGLE_EMAIL_BLOCKED"));
+  assert.ok(worker.includes("/api/admin/block-email"));
+});
+
 test("administrator profile uploads are restricted to validated WebP data and stored as avatar data", () => {
   assert.ok(room.includes("/internal/identity/avatar"));
   assert.ok(room.includes("data:image\\/webp;base64"));
