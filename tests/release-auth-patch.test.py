@@ -75,6 +75,7 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         release / "cloudflare" / "lab-room.js": WORKER / "lab-room.js",
         release / "cloudflare" / "identity.js": WORKER / "identity.js",
         release / "cloudflare" / "password.js": WORKER / "password.js",
+        release / "cloudflare" / "record-permissions.js": WORKER / "record-permissions.js",
     }
     for destination, source in expected.items():
         if not destination.is_file() or destination.read_bytes() != source.read_bytes():
