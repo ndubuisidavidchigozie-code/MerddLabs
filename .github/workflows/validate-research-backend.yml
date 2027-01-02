@@ -28,14 +28,14 @@ jobs:
           z=zipfile.ZipFile('Merdd-Labs-v10-release-candidate.zip')
           names=[n for n in z.namelist() if n.lower().endswith(('.js','.html','.css'))]
           print('SOURCE FILES', len(names))
-          terms=[b'research-read',b'research-pdf',b'exportPdf',b'jsPDF',b'printResearch',b'data-action',b'pdf']
+          terms=[b'research-read',b'research-pdf',b'exportPdf',b'jsPDF',b'printResearch',b'research-open',b'research-download-pdf',b'research-close-reader',b'pdf']
           for name in names:
               data=z.read(name)
               hits=[t.decode() for t in terms if t.lower() in data.lower()]
               if hits and ('research' in name.lower() or any(t in hits for t in ['research-read','research-pdf','exportPdf','printResearch'])):
                   print('\\nFILE',name,'MATCHES',hits)
                   s=data.decode('utf-8','replace')
-                  for pattern in [r'research-read',r'research-pdf',r'exportPdf',r'printResearch']:
+                  for pattern in [r'research-open',r'research-download-pdf',r'research-close-reader',r'research-read',r'research-pdf',r'exportPdf',r'printResearch']:
                       for m in list(re.finditer(pattern,s,re.I))[:4]:
                           print(s[max(0,m.start()-700):min(len(s),m.end()+1100)].replace('\\n',' ')[:2000])
           PY
