@@ -28,13 +28,15 @@ function verifiedDisplayName(request) {
  * authenticated public Worker, never trusted from browser input.
  */
 export function authorizeRecord(record, request, existingRecord) {
-  if (!record || typeof record !== "object" || !record.data || typeof record.data !== "object" || Array.isArray(record.data)) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
     return {ok:false, status:400, code:"invalid_record"};
   }
 
   const actorId = header(request, "X-Merdd-User-Id").trim();
   const actorRole = header(request, "X-Merdd-User-Role").trim();
 
+  // Tombstones intentionally contain no data payload. Check their administrator
+  // permission before applying the normal record-data validation.
   if (record.deleted === true) {
     return actorId && actorRole === "ADMINISTRATOR"
       ? {ok:true}
@@ -43,6 +45,9 @@ export function authorizeRecord(record, request, existingRecord) {
 
   if (record.kind !== "research" && record.kind !== "research-doc") return {ok:true};
   if (!actorId) return {ok:false, status:401, code:"authentication_required"};
+  if (!record.data || typeof record.data !== "object" || Array.isArray(record.data)) {
+    return {ok:false, status:400, code:"invalid_record"};
+  }
 
   const data = record.data;
   const owners = declaredOwners(data);
