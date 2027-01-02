@@ -457,7 +457,7 @@ export class LabRoom extends DurableObject {
         const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.actorUserId || "").toArray()[0];
         if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
         const data = body.avatarData;
-        if (typeof data !== "string" || data.length > 512 * 1024 || !/^data:image\\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new RoomError(400, "invalid_avatar_image");
+        if (typeof data !== "string" || data.length > 512 * 1024 || !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new RoomError(400, "invalid_avatar_image");
         const before = this.publicUser(actor, true);
         this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_data=?, updated_at=? WHERE id=?", data, Date.now(), actor.id);
         const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", actor.id).toArray()[0];
