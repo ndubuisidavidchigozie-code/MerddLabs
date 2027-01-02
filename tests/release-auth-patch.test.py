@@ -81,8 +81,16 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     for required_ui in ["function renderAvatarOptions()", "Choose your avatar", "Upload my profile picture", 'type="file" accept="image/png,image/jpeg,image/webp"', "/api/admin/avatar"]:
         if required_ui not in account_text:
             raise SystemExit(f"Account client is missing the expected role-specific avatar flow: {required_ui}")
-    if "administrator_required" not in (release / "cloudflare" / "lab-room.js").read_text(encoding="utf-8"):
-        raise SystemExit("Worker is missing the administrator-only avatar upload authorization")
+    room_text = (release / "cloudflare" / "lab-room.js").read_text(encoding="utf-8")
+    if "const allowedAvatars = new Set(" not in room_text or "!allowedAvatars.has(avatarId)" not in room_text:
+        raise SystemExit("Worker does not restrict student registration to the preset avatar IDs")
+    worker_text = (release / "cloudflare" / "worker.js").read_text(encoding="utf-8")
+    admin_avatar_route = 'if (url.pathname === "/api/admin/avatar")'
+    route_start = worker_text.find(admin_avatar_route)
+    route_end = worker_text.find('if (url.pathname === "/api/admin/block-email")', route_start)
+    route = worker_text[route_start:route_end] if route_start >= 0 and route_end > route_start else ""
+    if 'currentAdminUser(env,bearerToken(request.headers.get("Authorization")))' not in route or 'actor.role !== "ADMINISTRATOR"' not in route:
+        raise SystemExit("Gallery image upload is not protected by active administrator authentication")
     if not (public / "avatars" / "avatar-symbol-sheet.webp").is_file():
         raise SystemExit("Avatar sprite was not generated")
 
