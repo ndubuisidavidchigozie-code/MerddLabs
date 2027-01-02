@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { verifyAccountPassword } from "./password.js";
 
 const MAX_RECORD_BYTES = 128 * 1024;
 const MAX_REQUEST_BYTES = MAX_RECORD_BYTES + 1024;
@@ -272,6 +273,13 @@ export class LabRoom extends DurableObject {
     `);
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_banned_sub ON merdd_banned_identities(google_sub)");
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN avatar_data TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
   }
 
   async fetch(request) {
