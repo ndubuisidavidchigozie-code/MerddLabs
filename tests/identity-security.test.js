@@ -155,3 +155,12 @@ test("promoted administrators must enroll a distinct admin password before step-
   assert.ok(accountClient.includes("newly promoted to administrator"));
   assert.ok(accountClient.includes("adminPassword"));
 });
+
+test("administrator password enrollment uses a masked in-app form rather than browser prompts", () => {
+  assert.ok(accountClient.includes("showAdminAuthenticationDialog"));
+  assert.ok(accountClient.includes('type="password"'));
+  assert.ok(accountClient.includes("admin-auth-confirm"));
+  assert.ok(!accountClient.includes("window.prompt('Enter your separate administrator password"));
+  assert.ok(worker.includes('url.pathname === "/api/admin/enroll-password"'));
+  assert.ok(room.includes("ADMIN_PASSWORD_ENROLLED"));
+});
