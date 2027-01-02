@@ -797,6 +797,183 @@ def remove_science_practice():
     write("scientific-tools.css", css)
 
 
+def remove_simulation_practice():
+    def remove_function(source, name):
+        one_line = r"(?m)^  function " + re.escape(name) + r"\([^\n]*\)\s*\{[^\n]*\}\n"
+        result, count = re.subn(one_line, "", source, count=1)
+        if count == 1:
+            return result
+        multi_line = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\)\s*\{.*?^  \}\n"
+        result, count = re.subn(multi_line, "", source, count=1)
+        if count != 1:
+            raise SystemExit("Could not remove simulation practice function: " + name)
+        return result
+
+    def remove_assignment(source, namespace, name):
+        token = "  M." + namespace + "['" + name + "'] = function"
+        start = source.find(token)
+        if start < 0:
+            raise SystemExit("Missing retired simulation handler: " + name)
+        line_end = source.find("\n", start)
+        first_line = source[start:line_end]
+        if "};" in first_line:
+            return source[:start] + source[line_end + 1:]
+        end = source.find("\n  };", start)
+        if end < 0:
+            raise SystemExit("Could not find end of retired simulation handler: " + name)
+        return source[:start] + source[end + len("\n  };\n"):]
+
+    projectile = read("modules/projectile-lab.js")
+    projectile = projectile.replace(
+        "lab.drag = !!lab.drag; lab.mode = lab.mode || 'explore';",
+        "lab.drag = !!lab.drag; lab.mode = lab.mode === 'guided' ? 'guided' : 'explore';",
+    )
+    projectile = projectile.replace(
+        "  lab.challengeIndex = Number.isInteger(lab.challengeIndex) ? lab.challengeIndex : 0; lab.challengeChoice = lab.challengeChoice === undefined ? '' : lab.challengeChoice; lab.challengeFeedback = lab.challengeFeedback || null;\n",
+        "",
+    )
+    projectile = projectile.replace(
+        "  lab.practiceIndex = Number.isInteger(lab.practiceIndex) ? lab.practiceIndex : 0; lab.practiceChoice = lab.practiceChoice === undefined ? '' : lab.practiceChoice; lab.practiceFeedback = lab.practiceFeedback || null; lab.practiceOpen = !!lab.practiceOpen;\n",
+        "",
+    )
+    for name in ["renderChallenge", "renderPractice"]:
+        projectile = remove_function(projectile, name)
+    projectile = projectile.replace(" + modeButton('challenge', 'Challenges')", "")
+    projectile = projectile.replace(" + renderGuided() + renderChallenge() +", " + renderGuided() +")
+    projectile = projectile.replace("renderRuns() + renderTheory() + renderPractice() +", "renderRuns() + renderTheory() +")
+    projectile = projectile.replace(
+        "  M.actions['projectile-mode'] = function (target) { stop(); lab.mode = target.getAttribute('data-mode') || 'explore'; lab.challengeChoice = ''; lab.challengeFeedback = null; lab.practiceChoice = ''; lab.practiceFeedback = null; M.navigate('simulations', true); };",
+        "  M.actions['projectile-mode'] = function (target) { stop(); lab.mode = target.getAttribute('data-mode') === 'guided' ? 'guided' : 'explore'; M.navigate('simulations', true); };",
+    )
+    for name in [
+        "projectile-submit-challenge", "projectile-next-challenge",
+        "projectile-challenge-choice", "projectile-submit-practice",
+        "projectile-next-practice", "projectile-practice-choice",
+    ]:
+        namespace = "changeActions" if name.endswith("choice") else "actions"
+        projectile = remove_assignment(projectile, namespace, name)
+    projectile = projectile.replace(
+        "  document.addEventListener('toggle', function (event) { syncDragControls(); if (event.target && event.target.matches && event.target.matches('.pm-practice')) lab.practiceOpen = event.target.open; }, true);",
+        "  document.addEventListener('toggle', function () { syncDragControls(); }, true);",
+    )
+    if re.search(r"challenge|practice|quiz", projectile, re.I):
+        raise SystemExit("Projectile challenge/practice UI remains in Merdd 1.0")
+    write("modules/projectile-lab.js", projectile)
+
+    projectile_content = read("modules/projectile-content.js")
+    projectile_content, count = re.subn(
+        r"(?ms)^  var practice = \[.*?^  \];\n",
+        "",
+        projectile_content,
+    )
+    if count != 1:
+        raise SystemExit("Projectile practice question data was not removed exactly once")
+    projectile_content = remove_function(projectile_content, "challengeAt")
+    projectile_content = projectile_content.replace(
+        "return { experiments: experiments, theory: theory, practice: practice, challengeAt: challengeAt };",
+        "return { experiments: experiments, theory: theory };",
+    )
+    write("modules/projectile-content.js", projectile_content)
+
+    pendulum = read("modules/pendulum-lab.js")
+    pendulum = pendulum.replace(
+        "  lab.mode = lab.mode || 'explore';",
+        "  lab.mode = lab.mode === 'guided' ? 'guided' : 'explore';",
+    )
+    for field in [
+        "challengeIndex", "challengeChoice", "challengeFeedback",
+        "practiceIndex", "practiceChoice", "practiceFeedback",
+    ]:
+        pendulum = re.sub(r"(?m)^  lab\." + field + r" = .*?\n", "", pendulum)
+    for name in ["renderChallenge", "renderPractice"]:
+        pendulum = remove_function(pendulum, name)
+    pendulum = pendulum.replace(" + modeButton('challenge', 'Challenges')", "")
+    pendulum = pendulum.replace("renderGuided() + renderChallenge() +", "renderGuided() +")
+    pendulum = re.sub(
+        r"(?m)^\s*'<details class=\"card card-pad pl-practice-details\".*\n",
+        "",
+        pendulum,
+    )
+    pendulum, count = re.subn(
+        r"(?ms)^  M\.actions\['pendulum-mode'\] = function \(target\) \{.*?^  \};\n",
+        "  M.actions['pendulum-mode'] = function (target) { stop(); lab.mode = target.getAttribute('data-mode') === 'guided' ? 'guided' : 'explore'; M.navigate('simulations', true); };\n",
+        pendulum,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Pendulum mode handler could not be simplified")
+    for name in [
+        "pendulum-submit-challenge", "pendulum-next-challenge",
+        "pendulum-challenge-choice", "pendulum-submit-practice",
+        "pendulum-next-practice", "pendulum-practice-choice",
+    ]:
+        namespace = "changeActions" if name.endswith("choice") else "actions"
+        pendulum = remove_assignment(pendulum, namespace, name)
+    pendulum = re.sub(
+        r"(?m)^\s*lab\.(?:challengeFeedback|challengeChoice|practiceFeedback|practiceChoice)\s*=.*\n",
+        "",
+        pendulum,
+    )
+    if re.search(r"challenge|practice|quiz", pendulum, re.I):
+        raise SystemExit("Pendulum challenge/practice UI remains in Merdd 1.0")
+    write("modules/pendulum-lab.js", pendulum)
+
+    pendulum_content = read("modules/pendulum-content.js")
+    for prop in ["challenges", "practice"]:
+        pattern = r"(?ms)^    " + prop + r": \[.*?^    \],\n"
+        pendulum_content, count = re.subn(pattern, "", pendulum_content, count=1)
+        if count != 1:
+            raise SystemExit("Pendulum " + prop + " data was not removed exactly once")
+    pendulum_content = pendulum_content.replace("challenges: challenges, practice: practice, ", "")
+    write("modules/pendulum-content.js", pendulum_content)
+
+    wave = read("modules/wave-lab.js")
+    wave = wave.replace(
+        "  lab.practiceIndex = Number.isInteger(lab.practiceIndex) ? lab.practiceIndex : 0; lab.practiceChoice = lab.practiceChoice === undefined ? '' : lab.practiceChoice;\n",
+        "",
+    )
+    wave = wave.replace(
+        "  lab.practiceFeedback = lab.practiceFeedback || null; lab.practiceOpen = !!lab.practiceOpen;\n",
+        "",
+    )
+    wave = wave.replace("  function currentPractice() { return Content.practice[lab.practiceIndex % Content.practice.length]; }\n", "")
+    wave = remove_function(wave, "renderPractice")
+    wave = wave.replace("renderPractice() + renderRecords() + renderTheory() +", "renderRecords() + renderTheory() +")
+    wave = remove_assignment(wave, "actions", "wave-submit-practice")
+    wave = remove_assignment(wave, "actions", "wave-next-practice")
+    wave = remove_assignment(wave, "changeActions", "wave-practice-answer")
+    wave = wave.replace(
+        "  document.addEventListener('toggle', function (event) { if (event.target && event.target.matches && event.target.matches('.wl-practice')) lab.practiceOpen = event.target.open; }, true);\n",
+        "",
+    )
+    if re.search(r"practice|quiz", wave, re.I):
+        raise SystemExit("Wave practice-question UI remains in Merdd 1.0")
+    write("modules/wave-lab.js", wave)
+
+    wave_content = read("modules/wave-content.js")
+    wave_content, count = re.subn(
+        r"(?ms)^  var practice = \[.*?^  \];\n",
+        "",
+        wave_content,
+    )
+    if count != 1:
+        raise SystemExit("Wave practice question data was not removed exactly once")
+    wave_content = wave_content.replace("practice: practice, ", "")
+    write("modules/wave-content.js", wave_content)
+
+    for relative, pattern in [
+        ("projectile-lab.css", r"\.pm-(?:learning|practice|answer|feedback)"),
+        ("pendulum-lab.css", r"\.pl-(?:challenge|practice|answer|feedback)"),
+        ("wave-lab.css", r"\.wl-(?:practice|answer)"),
+    ]:
+        css = read(relative)
+        css = "".join(
+            line for line in css.splitlines(keepends=True)
+            if not re.search(pattern, line)
+        )
+        write(relative, css)
+
+
 def patch_copy():
     research = read("modules/research.js")
     research = research.replace("This document does not belong to the active workspace.",
@@ -1032,6 +1209,7 @@ def main():
     remove_periodic_quizzes()
     remove_anatomy_quiz()
     remove_science_practice()
+    remove_simulation_practice()
     patch_copy()
 
     # Fail closed if obsolete destinations or fixed-name author restrictions remain.
