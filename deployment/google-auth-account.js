@@ -12,6 +12,7 @@
   var selectedAvatar = 'knight';
   var activeUser = null;
   var adminToken = '';
+  var adminTokenExpiresAt = 0;
   var stylesAdded = false;
   var avatars = [
     ['knight','Chess Knight'],['owl','Owl'],['eagle','Eagle'],['star','Star'],
@@ -263,7 +264,7 @@
     }
   }
   function api(path, options) {
-    var token = path.indexOf('/admin/') === 0 && adminToken ? adminToken : storageRead(TOKEN_KEY);
+    var token = path.indexOf('/api/admin/') === 0 && adminToken && Date.now() < adminTokenExpiresAt ? adminToken : storageRead(TOKEN_KEY);
     var opts = options || {};
     opts.headers = Object.assign({'Authorization':'Bearer ' + token}, opts.headers || {});
     return window.fetch(endpoint + path, opts).then(async function (response) {
@@ -291,7 +292,8 @@
   }
   function showAdminPanel() {
     if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
-    if (!adminToken) {
+    if (!adminToken || Date.now() >= adminTokenExpiresAt) {
+      adminToken = ''; adminTokenExpiresAt = 0;
       var adminPassword = window.prompt('Enter your separate administrator password. This verification lasts 10 minutes.');
       if (adminPassword === null) return;
       window.fetch(endpoint + '/api/admin/authenticate', {
@@ -302,6 +304,7 @@
         var payload = null; try { payload = await response.json(); } catch (error) {}
         if (!response.ok) throw new Error(payload && payload.error || 'administrator_authentication_failed');
         adminToken = payload.token || '';
+        adminTokenExpiresAt = Number(payload.expiresAt || 0) * 1000;
         showAdminPanel();
       }).catch(function () { window.alert('Administrator password was not accepted.'); });
       return;
@@ -323,7 +326,7 @@
       '<p class="account-admin-note">The owner account cannot be deleted. Removing an administrator is blocked if it would leave Merdd without an active administrator. Deletion and bans are recorded in the audit log.</p>' +
       '</div>';
     document.body.appendChild(screen);
-    document.getElementById('merdd-admin-close').addEventListener('click', function () { adminToken = ''; screen.remove(); });
+    document.getElementById('merdd-admin-close').addEventListener('click', function () { adminToken = ''; adminTokenExpiresAt = 0; screen.remove(); });
     document.getElementById('merdd-admin-refresh').addEventListener('click', loadAdminData);
     document.getElementById('merdd-admin-upload').addEventListener('click', function () { document.getElementById('merdd-admin-file').click(); });
     document.getElementById('merdd-admin-file').addEventListener('change', handleAdminImageUpload);
