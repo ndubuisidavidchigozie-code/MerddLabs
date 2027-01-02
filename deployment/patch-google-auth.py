@@ -187,7 +187,7 @@ wrangler.write_text(wrangler_text, encoding="utf-8")
 # still be deployed separately after its required secrets are configured.
 config_text = config.read_text(encoding="utf-8")
 config_text, endpoint_count = re.subn(
-    r'(?m)(syncBaseUrl\\s*:\\s*)["\\'][^"\\']*["\\']',
+    r'(?m)(syncBaseUrl\s*:\s*)["\'][^"\']*["\']',
     lambda match: match.group(1) + '"' + worker_url + '"',
     config_text,
 )
