@@ -7,9 +7,12 @@ on:
       - 'worker/**'
       - 'deployment/google-auth-account.js'
       - 'deployment/patch-google-auth.py'
+      - 'deployment/patch-account-personalization.py'
+      - 'deployment/patch-single-creator-cleanup.py'
       - 'deployment/GOOGLE-AUTH-RBAC-SETUP.md'
       - 'Merdd-Labs-v10-release-candidate.zip'
       - 'tests/release-auth-patch.test.py'
+      - 'tests/account-personalization.test.js'
       - 'tests/identity*.test.js'
       - '.github/workflows/test-auth.yml'
   workflow_dispatch:
