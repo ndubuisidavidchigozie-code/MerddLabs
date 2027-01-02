@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
 const room = readFileSync(new URL("../worker/lab-room.js", import.meta.url), "utf8");
+const accountClient = readFileSync(new URL("../deployment/google-auth-account.js", import.meta.url), "utf8");
 
 test("Google authentication verifies identity before issuing a user-bound session", () => {
   assert.ok(worker.includes("verifyGoogleIdToken(body.idToken, env, body.nonce)"));
@@ -134,4 +135,14 @@ test("password hashes are not exposed in public account objects or registration 
   assert.ok(publicUser.length > 0);
   assert.ok(!publicUser.includes("password_hash"));
   assert.ok(room.includes('this.writeAudit(null, "ACCOUNT_REGISTERED", "USER", user.id, null, this.publicUser(user))'));
+});
+
+test("account client collects separate credentials and routes admin calls through the step-up token", () => {
+  assert.ok(accountClient.includes('name="accountPassword"'));
+  assert.ok(accountClient.includes('name="accountPasswordConfirm"'));
+  assert.ok(accountClient.includes('name="adminPassword"'));
+  assert.ok(accountClient.includes('name="adminPasswordConfirm"'));
+  assert.ok(accountClient.includes("endpoint + '/api/auth/password'"));
+  assert.ok(accountClient.includes("path.indexOf('/api/admin/') === 0"));
+  assert.ok(accountClient.includes("adminTokenExpiresAt"));
 });
