@@ -326,7 +326,7 @@
   function handleAdminImageUpload(event) {
     var file = event.target.files && event.target.files[0]; event.target.value = '';
     if (!file) return;
-    if (!/^image\\/(png|jpeg|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) { adminError('Choose a PNG, JPEG or WebP image under 8 MB.'); return; }
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) { adminError('Choose a PNG, JPEG or WebP image under 8 MB.'); return; }
     var reader = new FileReader();
     reader.onerror = function () { adminError('The selected image could not be read.'); };
     reader.onload = function () {
