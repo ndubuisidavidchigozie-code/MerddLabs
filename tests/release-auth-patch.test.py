@@ -8,6 +8,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "Merdd-Labs-v10-release-candidate.zip"
 PATCHER = ROOT / "deployment" / "patch-google-auth.py"
+CLEANUP_PATCHER = ROOT / "deployment" / "patch-single-creator-cleanup.py"
 ACCOUNT_CLIENT = ROOT / "deployment" / "google-auth-account.js"
 WORKER = ROOT / "worker"
 
@@ -15,6 +16,8 @@ if not ARCHIVE.is_file():
     raise SystemExit("Tracked v10 release archive is missing")
 if not ACCOUNT_CLIENT.is_file():
     raise SystemExit("Google account client source is missing")
+if not CLEANUP_PATCHER.is_file():
+    raise SystemExit("Single-workspace cleanup patcher is missing")
 
 with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     temp_path = Path(temp)
@@ -23,6 +26,16 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     public = temp_path / "merdd-phase4" / "public"
     if not (public / "index.html").is_file():
         raise SystemExit("Expected public/index.html in v10 archive")
+    cleanup = subprocess.run(
+        [sys.executable, str(CLEANUP_PATCHER), str(public)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if cleanup.returncode:
+        print(cleanup.stdout)
+        print(cleanup.stderr, file=sys.stderr)
+        raise SystemExit(cleanup.returncode)
     result = subprocess.run(
         [sys.executable, str(PATCHER), str(public)],
         cwd=ROOT,
@@ -33,6 +46,16 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         print(result.stdout)
         print(result.stderr, file=sys.stderr)
         raise SystemExit(result.returncode)
+    personalization = subprocess.run(
+        ["node", str(ROOT / "tests" / "account-personalization.test.js"), str(public)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if personalization.returncode:
+        print(personalization.stdout)
+        print(personalization.stderr, file=sys.stderr)
+        raise SystemExit(personalization.returncode)
 
     release = public.parent
     expected = {
@@ -123,6 +146,17 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-staging-") as temp:
         "MERDD_ALLOWED_ORIGIN": "https://feature-google-auth-rbac.merdd.pages.dev",
         "MERDD_OWNER_EMAIL": "owner@example.test",
     })
+    cleanup = subprocess.run(
+        [sys.executable, str(CLEANUP_PATCHER), str(public)],
+        cwd=ROOT,
+        env=staging_env,
+        text=True,
+        capture_output=True,
+    )
+    if cleanup.returncode:
+        print(cleanup.stdout)
+        print(cleanup.stderr, file=sys.stderr)
+        raise SystemExit(cleanup.returncode)
     result = subprocess.run(
         [sys.executable, str(PATCHER), str(public)],
         cwd=ROOT,
@@ -150,4 +184,4 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-staging-") as temp:
         if required not in wrangler:
             raise SystemExit(f"Staging Worker configuration missing: {required}")
 
-print("v10 authentication patch integration passed: account client, avatars, Worker modules, config and JavaScript syntax.")
+print("v10 authentication and personalization integration passed: account client, account-scoped storage, authorship, feature removal, Worker modules, config and JavaScript syntax.")
