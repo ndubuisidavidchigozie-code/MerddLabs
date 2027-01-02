@@ -668,12 +668,16 @@ def remove_anatomy_quiz():
         "          relatedStructures:related,\n",
     )
     source = re.sub(
-        r"(?m)^\s*'<section class=\"anatomy-info-section anatomy-jamb\".*\n",
+        r"(?m)^\s*'<section class=\"anatomy-info-section anatomy-(?:jamb|study)\".*\n",
         "",
         source,
     )
     source = source.replace(
         "Biology explanations are concise, original summaries aligned with standard anatomy and physiology teaching. JAMB sections describe useful topic patterns, not verified past-question claims.",
+        "Biology explanations are concise, original summaries aligned with standard anatomy and physiology teaching. The catalog is a visual reference for anatomy and physiology.",
+    )
+    source = source.replace(
+        "Biology explanations are concise, original summaries aligned with standard anatomy and physiology teaching. study sections describe useful topic patterns, not verified past-question claims.",
         "Biology explanations are concise, original summaries aligned with standard anatomy and physiology teaching. The catalog is a visual reference for anatomy and physiology.",
     )
     source = source.replace(" + quizMarkup() + ", " + ")
@@ -687,6 +691,7 @@ def remove_anatomy_quiz():
     )
     source = source.replace("  state.stats=readStats();\n", "")
     source = source.replace(" + '\\n\\nJAMB focus: ' + item.jambRelevance[0]", "")
+    source = source.replace(" + '\\n\\nStudy focus: ' + item.jambRelevance[0]", "")
 
     if re.search(r"quiz|question|jambRelevance|quizFunction|anatomy-jamb", source, re.I):
         remaining = [
@@ -720,7 +725,7 @@ def remove_anatomy_quiz():
     )
     css = "".join(
         line for line in css.splitlines(keepends=True)
-        if not re.search(r"\.anatomy-(?:quiz|answer|question|jamb)", line)
+        if not re.search(r"\.anatomy-(?:quiz|answer|question|jamb|study)", line)
     )
     write("anatomy.css", css)
 
