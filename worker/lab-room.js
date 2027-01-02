@@ -454,6 +454,33 @@ export class LabRoom extends DurableObject {
       const rows = this.ctx.storage.sql.exec("SELECT email,reason,banned_by,created_at FROM merdd_banned_identities ORDER BY created_at DESC LIMIT 500").toArray();
       return jsonResponse({ blocked: rows.map(row => ({ email:row.email,reason:row.reason,bannedBy:row.banned_by,createdAt:Number(row.created_at) })) }, 200);
     }
+    if (url.pathname === "/internal/identity/block-email" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.actorUserId || "").toArray()[0];
+        if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new RoomError(400, "invalid_email");
+        const ownerEmail = typeof this.env.MERDD_OWNER_EMAIL === "string" ? this.env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
+        if (email === ownerEmail) throw new RoomError(403, "owner_account_protected");
+        const existing = this.ctx.storage.sql.exec("SELECT id FROM merdd_users WHERE email=? COLLATE NOCASE", email).toArray()[0];
+        if (existing) throw new RoomError(409, "account_exists_use_delete_and_ban");
+        const reason = typeof body.reason === "string" ? body.reason.trim().slice(0,240) : "Blocked by administrator before registration";
+        const now = Date.now();
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.sql.exec(
+            "INSERT INTO merdd_banned_identities (email,google_sub,reason,banned_by,created_at) VALUES (?,NULL,?,?,?) ON CONFLICT(email) DO UPDATE SET reason=excluded.reason,banned_by=excluded.banned_by,created_at=excluded.created_at",
+            email,reason,actor.id,now
+          );
+          this.writeAudit(actor.id,"GOOGLE_EMAIL_BLOCKED","GOOGLE_IDENTITY",email,null,{email,banned:true,reason});
+        });
+        return jsonResponse({ok:true,email,banned:true},200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({error:error.code},error.status);
+        return jsonResponse({error:"identity_store_unavailable"},503);
+      }
+    }
+
     if (url.pathname === "/internal/identity/avatar" && request.method === "POST") {
       try {
         const body = parseJsonBytes(await readBoundedBody(request, 600 * 1024));
