@@ -57,7 +57,7 @@ jobs:
           node --check "$PUBLIC_DIR/modules/research-finder.js"
           grep -q "M.toolsTab = 'dashboard'" "$PUBLIC_DIR/modules/tools.js"
           grep -q "actions\['open-calculator'\]" "$PUBLIC_DIR/modules/tools.js"
-          grep -q "calc-row calc-six" "$PUBLIC_DIR/modules/tools.js"
+          grep -q "return groups.map(function(group){return group.map(button).join('');}).join('');" "$PUBLIC_DIR/modules/tools.js"
           grep -q "Anatomy Lab" "$PUBLIC_DIR/modules/tools.js"
           ! sed -n '/Dedicated calculator viewport/,$p' "$PUBLIC_DIR/calculator.css" | grep -Eq 'animation-duration|transition-duration'
       - name: Check Worker JavaScript syntax
