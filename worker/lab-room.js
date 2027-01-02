@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { verifyAccountPassword } from "./password.js";
+import { hashAccountPassword, validateAccountPassword, verifyAccountPassword } from "./password.js";
 
 const MAX_RECORD_BYTES = 128 * 1024;
 const MAX_REQUEST_BYTES = MAX_RECORD_BYTES + 1024;
@@ -437,12 +437,7 @@ export class LabRoom extends DurableObject {
         if (!/^[a-f0-9]{64}$/.test(clientHash) || !body.identity
           || typeof body.identity.googleSub !== "string" || typeof body.identity.email !== "string"
           || !["ACCOUNT", "ADMINISTRATOR"].includes(body.credentialType)) throw new RoomError(400, "invalid_request");
-        const supplied = body.credential;
-        const validCredential = supplied && supplied.algorithm === "PBKDF2-SHA256"
-          && typeof supplied.salt === "string" && /^[A-Za-z0-9_-]{20,32}$/.test(supplied.salt)
-          && typeof supplied.hash === "string" && /^[A-Za-z0-9_-]{40,48}$/.test(supplied.hash)
-          && Number.isInteger(supplied.iterations) && supplied.iterations >= 310000 && supplied.iterations <= 1000000;
-        if (!validCredential) throw new RoomError(400, "invalid_password");
+        if (!validateAccountPassword(body.newPassword)) throw new RoomError(400, "invalid_password");
         const now = Date.now();
         this.ctx.storage.sql.exec("DELETE FROM recovery_challenges WHERE expires_at < ? OR consumed_at IS NOT NULL", now);
         const challenge = this.ctx.storage.sql.exec("SELECT * FROM recovery_challenges WHERE nonce_hash=?", body.nonceHash || "").toArray()[0];
@@ -475,6 +470,8 @@ export class LabRoom extends DurableObject {
         })) {
           throw new RoomError(400, "account_password_must_differ");
         }
+        // Expensive PBKDF2 work occurs only after a valid, single-use challenge and identity match.
+        const supplied = await hashAccountPassword(body.newPassword);
         this.ctx.storage.transactionSync(() => {
           if (body.credentialType === "ACCOUNT") {
             this.ctx.storage.sql.exec("UPDATE merdd_users SET account_password_salt=?,account_password_hash=?,account_password_iterations=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
