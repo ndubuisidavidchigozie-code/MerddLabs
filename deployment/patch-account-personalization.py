@@ -364,15 +364,15 @@ def patch_copy():
         r"(?ms)^  function greetingVariants\(period, name, weekday\) \{.*?^  function hashPick",
         """  function greetingVariants(period, name) {
     if (period === 'morning') return ['Good morning, ' + name + '.', 'Morning, ' + name + '.', 'Welcome back, ' + name + '.'];
-    if (period === 'afternoon') return ['Good afternoon, ' + name + '.', 'Welcome back, ' + name + '.', 'Good to have you back, ' + name + '.'];
-    if (period === 'evening') return ['Good evening, ' + name + '.', 'Welcome back, ' + name + '.', 'Good evening, ' + name + '. Take your time.'];
+    if (period === 'afternoon') return ['Good afternoon, ' + name + '.', 'Welcome back, ' + name + '.', 'Good to have you here, ' + name + '.'];
+    if (period === 'evening') return ['Good evening, ' + name + '.', 'Welcome back, ' + name + '.', 'Take your time, ' + name + '.'];
     return ['Welcome back, ' + name + '.', 'Still working on something, ' + name + '?', 'Good to see you, ' + name + '.'];
   }
   function invitationVariants(period, name) {
-    if (period === 'morning') return ['What would you like to work on today, ' + name + '?', 'Pick up where you left off, ' + name + '.', 'Ready when you are, ' + name + '.'];
-    if (period === 'afternoon') return ['What are you working on, ' + name + '?', 'Pick up where you left off, ' + name + '.', 'Choose one thing and start there, ' + name + '.'];
-    if (period === 'evening') return ['What would you like to finish today, ' + name + '?', 'Pick up where you left off, ' + name + '.', 'Take the next step when you are ready, ' + name + '.'];
-    return ['Choose one thing to work on, ' + name + '.', 'Pick up where you left off, ' + name + '.', 'You can continue whenever you are ready, ' + name + '.'];
+    if (period === 'morning') return ['What would you like to work on today, ' + name + '?', 'Start with the topic on your mind, ' + name + '.', 'Ready when you are, ' + name + '.'];
+    if (period === 'afternoon') return ['What are you working on, ' + name + '?', 'Choose one thing and start there, ' + name + '.', 'Where would you like to continue, ' + name + '?'];
+    if (period === 'evening') return ['What would you like to finish today, ' + name + '?', 'Take the next step when you are ready, ' + name + '.', 'Want to wrap up one thing, ' + name + '?'];
+    return ['Choose one thing to work on, ' + name + '.', 'Keep it simple tonight, ' + name + '.', 'You can continue whenever you are ready, ' + name + '.'];
   }
   function hashPick""",
         home,
