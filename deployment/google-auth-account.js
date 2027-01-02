@@ -128,7 +128,8 @@
           display_name_taken:'That display name is already in use. Choose another.',
           email_already_registered:'This email is already linked to another account. Contact an administrator.',
           account_not_found:'Account not found. Start registration again.',
-          account_banned:'This Google account has been blocked from Merdd by an administrator.'
+          account_banned:'This Google account has been blocked from Merdd by an administrator.',
+          account_suspended:'This account is suspended. Contact a Merdd administrator.'
         };
         showError(messages[result.payload && result.payload.error] || 'Sign-in failed. Check your connection and try again.');
         return;
