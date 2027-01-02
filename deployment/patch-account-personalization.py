@@ -390,6 +390,241 @@ def remove_quest_surfaces():
             path.unlink()
 
 def remove_atlas_quiz():
+    maps = read("modules/maps.js")
+
+    for line in [
+        "  var zoneNames = ['North Central', 'North East', 'North West', 'South East', 'South South', 'South West'];\n",
+        "  var HISTORY_KEY = 'merdd_atlas_quiz_v1';\n",
+        "  var QUIZ_SECONDS = 90;\n",
+        "  var QUIZ_QUESTIONS = 5;\n",
+        "  var timerHandle = null;\n",
+        "  M.atlasQuiz = M.atlasQuiz || {active:false, completed:false};\n",
+        "  M.nigeriaAtlasPractice = M.nigeriaAtlasPractice || null;\n",
+    ]:
+        if line not in maps:
+            raise SystemExit("Atlas question removal anchor missing: " + line.strip())
+        maps = maps.replace(line, "", 1)
+
+    maps, count = re.subn(
+        r"(?m)^\s*\{name:'Original Atlas evidence practice'.*?\},\n",
+        "",
+        maps,
+    )
+    if count != 1:
+        raise SystemExit("Atlas practice source-register entry was not removed exactly once")
+
+    def remove_function(source, name):
+        pattern = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\) \{.*?^  \}\n"
+        result, removed = re.subn(pattern, "", source, count=1)
+        if removed != 1:
+            raise SystemExit("Could not remove retired Atlas function: " + name)
+        return result
+
+    for name in [
+        "quizHistory", "quizHistorySummary", "currentQuizQuestion", "quizChoices",
+        "renderQuiz", "allStates", "shuffle", "makeQuestion", "makeAtlasPracticeQuestion",
+        "startQuiz", "resumeQuiz", "answerQuiz", "nextQuizQuestion", "stopQuiz",
+        "finishQuiz", "renderQuizIntoPage", "selectFromMap",
+    ]:
+        maps = remove_function(maps, name)
+
+    maps = maps.replace(
+        " + (M.atlasQuiz && M.atlasQuiz.active && M.atlasQuiz.mode === 'map' ? '<p class=\"atlas-map-hint\" role=\"status\">Map challenge is active: tap a state boundary to answer.</p>' : '')",
+        "",
+    )
+    maps = maps.replace(
+        "    if (M.atlasQuiz && M.atlasQuiz.active && M.atlasQuiz.mode === 'map') answerQuiz(name);\n",
+        "",
+    )
+    maps = maps.replace(
+        "        if (M.atlasQuiz && M.atlasQuiz.active && M.atlasQuiz.mode === 'map' && stateFeature) {\n"
+        "          if (stateFeature.properties.shapeName) selectFromMap(stateFeature.properties.shapeName);\n"
+        "          return;\n"
+        "        }\n",
+        "",
+    )
+    maps = maps.replace(
+        "selectFromMap(stateFeature.properties.shapeName)",
+        "setSelectedState(stateFeature.properties.shapeName)",
+    )
+    maps = re.sub(r"(?m)^  actions\['atlas-quiz-[^\n]+\n", "", maps)
+    maps = maps.replace("      renderQuiz() +\n", "")
+
+    old_wrapper = (
+        "  M.views.maps = function () {\n"
+        "    var html = atlasBaseMapsView(), quizMarkup = renderQuiz();\n"
+        "    html = html.replace(quizMarkup, quizMarkup + renderHistory());\n"
+        "    return html.replace('</aside></div>', mineralFilterPanel() + '</aside></div>');\n"
+        "  };\n"
+    )
+    new_wrapper = (
+        "  M.views.maps = function () {\n"
+        "    var html = atlasBaseMapsView();\n"
+        "    html = html.replace('<div class=\"atlas-lower-grid\">', renderHistory() + '<div class=\"atlas-lower-grid\">');\n"
+        "    return html.replace('</aside></div>', mineralFilterPanel() + '</aside></div>');\n"
+        "  };\n"
+    )
+    if old_wrapper not in maps:
+        raise SystemExit("Atlas map wrapper anchor missing")
+    maps = maps.replace(old_wrapper, new_wrapper, 1)
+
+    maps = maps.replace("    renderQuizIntoPage();\n", "")
+    maps = maps.replace("        if (successKey === 'nigeriaAtlasPractice') renderQuizIntoPage();\n", "")
+    maps = maps.replace("    clearInterval(timerHandle); timerHandle = null;\n", "")
+    maps = maps.replace(
+        "    if (M.atlasQuiz && M.atlasQuiz.active) { M.atlasQuiz.active=false; M.atlasQuiz.paused=true; }\n",
+        "",
+    )
+    maps = maps.replace(
+        "    M.atlasQuiz = {active:false,completed:false,paused:false,stopped:false};\n",
+        "",
+    )
+    maps = re.sub(
+        r"(?m)^  loadData\('./data/nigeria-atlas-practice\.json'.*\n",
+        "",
+        maps,
+    )
+
+    if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", maps, re.I):
+        remaining = [
+            f"{index + 1}: {line.strip()}"
+            for index, line in enumerate(maps.splitlines())
+            if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", line, re.I)
+        ]
+        raise SystemExit("Question-based Atlas code remains in modules/maps.js: " + " || ".join(remaining[:12]))
+    write("modules/maps.js", maps)
+
+    css = read("maps.css")
+    css = "".join(
+        line for line in css.splitlines(keepends=True)
+        if not re.search(r"\.atlas-(?:map-hint|quiz|performance)", line)
+    )
+    write("maps.css", css)
+
+    practice_data = root / "data/nigeria-atlas-practice.json"
+    if practice_data.exists():
+        practice_data.unlink()
+
+    sw = read("sw.js")
+    sw = sw.replace("'./data/nigeria-atlas-practice.json', ", "")
+    sw = sw.replace('"./data/nigeria-atlas-practice.json", ', "")
+    if "nigeria-atlas-practice.json" in sw:
+        raise SystemExit("Retired Atlas question dataset remains in service-worker precache")
+    write("sw.js", sw)
+
+
+def remove_periodic_quizzes():
+    source = read("modules/games.js")
+
+    def remove_function(text, name):
+        pattern = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\) \{.*?^  \}\n"
+        result, count = re.subn(pattern, "", text, count=1)
+        if count != 1:
+            raise SystemExit("Could not remove retired periodic game function: " + name)
+        return result
+
+    def remove_assignment(text, namespace, name):
+        token = "  " + namespace + "['" + name + "'] = function"
+        start = text.find(token)
+        if start < 0:
+            raise SystemExit("Missing retired periodic game handler: " + name)
+        line_end = text.find("\n", start)
+        first_line = text[start:line_end]
+        if "};" in first_line:
+            return text[:start] + text[line_end + 1:]
+        end = text.find("\n  };", start)
+        if end < 0:
+            raise SystemExit("Could not find end of retired periodic game handler: " + name)
+        return text[:start] + text[end + len("\n  };\n"):]
+
+    for name in [
+        "poolFor", "valueFor", "promptFor", "makeQuestion", "scoreId",
+        "recordScore", "combinedScores", "periodicView", "formulaStartView",
+        "formulaView", "createFormulaRound",
+    ]:
+        source = remove_function(source, name)
+
+    for name in [
+        "open-periodic", "open-formula", "play-back", "periodic-answer",
+        "periodic-next", "periodic-again", "formula-restart", "formula-card",
+    ]:
+        source = remove_assignment(source, "actions", name)
+    for name in ["periodic-start", "formula-start"]:
+        source = remove_assignment(source, "submits", name)
+
+    source, count = re.subn(
+        r"(?ms)^  M\.views\.playStart = function \(\) \{.*?^  \};\n",
+        "",
+        source,
+    )
+    if count < 1:
+        raise SystemExit("Could not remove the retired Play landing view")
+
+    source, count = re.subn(
+        r"(?ms)^  M\.views\.play = function \(\) \{.*?^  \};\n",
+        "  M.views.play = periodicExplorerView;\n",
+        source,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Could not replace the Play view with the periodic-table reference explorer")
+
+    source, count = re.subn(
+        r"(?ms)^  var basePlay = M\.views\.play;\n  M\.views\.play = function \(\) \{.*?^  \};\n",
+        "",
+        source,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Could not remove the legacy Play-view wrapper")
+
+    source = source.replace("  M.gameMode = '';\n  M.periodicGame = null;\n  M.formulaGame = null;\n", "")
+    source = source.replace("    M.gameMode = 'periodic';\n    M.periodicGame = null;\n", "")
+    source = source.replace("    M.gameMode = 'formula';\n    M.formulaGame = null;\n", "")
+    source = source.replace(
+        "  actions['periodic-explorer-back'] = function () { periodicExplorer = false; M.gameMode = ''; elementSearchQuery = ''; elementFilters = { category: '', block: '', group: '', period: '' }; M.navigate('play'); };",
+        "  actions['periodic-explorer-back'] = function () { periodicExplorer = false; elementSearchQuery = ''; elementFilters = { category: '', block: '', group: '', period: '' }; M.navigate('tools'); };",
+    )
+    source = source.replace(
+        "  if (M.Profiles && typeof M.Profiles.onChange === 'function') M.Profiles.onChange(function () {\n    M.gameMode = ''; M.periodicGame = null; M.formulaGame = null; periodicExplorer = false;",
+        "  if (M.Profiles && typeof M.Profiles.onChange === 'function') M.Profiles.onChange(function () {\n    periodicExplorer = false;",
+    )
+    source = source.replace("Back to Play", "Back to Tools")
+
+    retired = [
+        "M.periodicGame", "M.formulaGame", "M.gameMode", "periodic-start",
+        "periodic-answer", "periodic-next", "periodic-again",
+        "actions['open-periodic']", "actions['open-formula']", "formula-start",
+        "formula-card", "formula-restart", "play-back", "Periodic Table Quiz",
+        "Formula Match", "Untimed questions", "question type",
+    ]
+    for token in retired:
+        if token in source:
+            raise SystemExit("Retired periodic game code remains in modules/games.js: " + token)
+    write("modules/games.js", source)
+
+    index = read("index.html")
+    index = re.sub(
+        r'<section class="feature-menu-group"><h3>Learning and practice</h3>.*?</section>',
+        "",
+        index,
+        flags=re.S | re.I,
+    )
+    index = index.replace(
+        '<button type="button" data-view="play" aria-pressed="false"><span class="nav-icon">◇</span><span>Play</span></button>',
+        '<button type="button" data-action="open-periodic-explorer" aria-pressed="false"><span class="nav-icon">◇</span><span>Periodic Table</span></button>',
+    )
+    write("index.html", index)
+
+    home = read("modules/home.js")
+    home = home.replace(
+        '<button class="btn-primary" type="button" data-view="play">Open Play</button>',
+        '<button class="btn-primary" type="button" data-action="open-periodic-explorer">Explore Periodic Table</button>',
+    )
+    write("modules/home.js", home)
+
+
+def patch_copy():
     science = read("modules/science-ui.js")
     science = science.replace("M.toast('Question not generated: '+err.message);",
                               "M.toast('The practice question could not be created. Try again or choose another tool.');")
