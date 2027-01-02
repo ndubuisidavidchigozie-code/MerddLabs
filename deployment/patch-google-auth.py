@@ -54,6 +54,7 @@ s = s.replace("function valid(name) { return PROFILES.indexOf(name) >= 0; }", ""
     return !!(account && account.id === name);
   }""")
 s = s.replace("function activate(name) {", "function activate(name, displayName) {")
+s = s.replace("window.localStorage.setItem(LEGACY_PLAYER_KEY, name);", "window.localStorage.setItem(LEGACY_PLAYER_KEY, activeDisplayName);")
 s = s.replace("    active = name;\n    ready = true;", "    active = name;\n    activeDisplayName = displayName || name;\n    ready = true;", 1)
 old_start = """  function start(callback) {
     onReady = typeof callback === 'function' ? callback : null;
