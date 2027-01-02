@@ -20,6 +20,41 @@ const ALLOWED_KINDS = new Set(["research", "research-doc"]);
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const BLOCKED_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+function validPasswordCredential(value) {
+  if (!value || typeof value.salt !== "string" || typeof value.hash !== "string") return false;
+  if (value.algorithm === "SCRYPT") {
+    return value.cost === 32768 && value.blockSize === 8 && value.parallelization === 1;
+  }
+  return value.algorithm === "PBKDF2-SHA256"
+    && Number.isInteger(value.iterations) && value.iterations >= 1 && value.iterations <= 100000;
+}
+
+function credentialFromRow(row, prefix) {
+  const algorithm = row[`${prefix}_password_algorithm`] || "PBKDF2-SHA256";
+  if (algorithm === "SCRYPT") {
+    return {
+      salt: row[`${prefix}_password_salt`], hash: row[`${prefix}_password_hash`],
+      algorithm, cost: Number(row[`${prefix}_password_cost`]),
+      blockSize: Number(row[`${prefix}_password_block_size`]),
+      parallelization: Number(row[`${prefix}_password_parallelization`])
+    };
+  }
+  return {
+    salt: row[`${prefix}_password_salt`], hash: row[`${prefix}_password_hash`],
+    algorithm: "PBKDF2-SHA256", iterations: Number(row[`${prefix}_password_iterations`])
+  };
+}
+
+function credentialColumns(prefix, credential) {
+  return {
+    [`${prefix}_password_algorithm`]: credential.algorithm,
+    [`${prefix}_password_cost`]: credential.cost || 0,
+    [`${prefix}_password_block_size`]: credential.blockSize || 0,
+    [`${prefix}_password_parallelization`]: credential.parallelization || 0,
+    [`${prefix}_password_iterations`]: credential.iterations || 0
+  };
+}
+
 function jsonResponse(payload, status, extraHeaders = {}) {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
@@ -277,9 +312,17 @@ export class LabRoom extends DurableObject {
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_algorithm TEXT NOT NULL DEFAULT 'PBKDF2-SHA256'"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_cost INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_block_size INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_parallelization INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_algorithm TEXT NOT NULL DEFAULT 'PBKDF2-SHA256'"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_cost INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_block_size INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_parallelization INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery_challenges (nonce_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER)");
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_recovery_challenges_expiry ON recovery_challenges(expires_at)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
@@ -344,7 +387,7 @@ export class LabRoom extends DurableObject {
         if (existing) return jsonResponse({ error: "account_already_registered" }, 409);
         const accountCredential = body.accountPasswordCredential;
         const adminCredential = body.adminPasswordCredential;
-        const validCredential = (value) => value && value.algorithm === "PBKDF2-SHA256" && typeof value.salt === "string" && typeof value.hash === "string" && Number.isInteger(value.iterations) && value.iterations >= 310000 && value.iterations <= 1000000;
+        const validCredential = validPasswordCredential;
         if (!validCredential(accountCredential)) throw new RoomError(400, "account_password_required");
         const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\s+/g, " ") : "";
         const avatarId = body && body.avatarId;
@@ -371,21 +414,26 @@ export class LabRoom extends DurableObject {
           display_name_key: nameKey, avatar_id: avatarId,
           role: isOwner ? "ADMINISTRATOR" : "STUDENT", state: "ACTIVE", is_owner: isOwner ? 1 : 0,
           account_password_salt: accountCredential.salt, account_password_hash: accountCredential.hash,
-          account_password_iterations: accountCredential.iterations,
+          ...credentialColumns("account", accountCredential),
           admin_password_salt: isOwner ? adminCredential.salt : "",
           admin_password_hash: isOwner ? adminCredential.hash : "",
-          admin_password_iterations: isOwner ? adminCredential.iterations : 0,
+          ...credentialColumns("admin", isOwner ? adminCredential : { algorithm: "SCRYPT" }),
           created_at: now, updated_at: now
         };
         sql.exec(`INSERT INTO merdd_users
           (id,google_sub,email,display_name,display_name_key,avatar_id,role,state,is_owner,
-           account_password_salt,account_password_hash,account_password_iterations,
-           admin_password_salt,admin_password_hash,admin_password_iterations,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           account_password_salt,account_password_hash,account_password_iterations,account_password_algorithm,
+           account_password_cost,account_password_block_size,account_password_parallelization,
+           admin_password_salt,admin_password_hash,admin_password_iterations,admin_password_algorithm,
+           admin_password_cost,admin_password_block_size,admin_password_parallelization,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           user.id,user.google_sub,user.email,user.display_name,user.display_name_key,user.avatar_id,
           user.role,user.state,user.is_owner,user.account_password_salt,user.account_password_hash,
-          user.account_password_iterations,user.admin_password_salt,user.admin_password_hash,
-          user.admin_password_iterations,user.created_at,user.updated_at);
+          user.account_password_iterations,user.account_password_algorithm,user.account_password_cost,
+          user.account_password_block_size,user.account_password_parallelization,
+          user.admin_password_salt,user.admin_password_hash,user.admin_password_iterations,
+          user.admin_password_algorithm,user.admin_password_cost,user.admin_password_block_size,
+          user.admin_password_parallelization,user.created_at,user.updated_at);
         this.writeAudit(null, "ACCOUNT_REGISTERED", "USER", user.id, null, this.publicUser(user));
         return jsonResponse({ ok: true, user: this.publicUser(user), existing: false }, 201);
       } catch (error) {
@@ -455,30 +503,25 @@ export class LabRoom extends DurableObject {
         if (consumed.rowsWritten !== 1) throw new RoomError(409, "recovery_challenge_already_used");
         if (body.credentialType === "ADMINISTRATOR") {
           if (user.role !== "ADMINISTRATOR") throw new RoomError(403, "administrator_required");
-          const currentValid = await verifyAccountPassword(body.currentAccountPassword, {
-            salt: user.account_password_salt, hash: user.account_password_hash,
-            iterations: user.account_password_iterations, algorithm: "PBKDF2-SHA256"
-          });
+          const currentValid = await verifyAccountPassword(body.currentAccountPassword, credentialFromRow(user, "account"));
           if (!currentValid) throw new RoomError(401, "current_account_password_required");
-          if (await verifyAccountPassword(body.newPassword, {
-            salt: user.account_password_salt, hash: user.account_password_hash,
-            iterations: user.account_password_iterations, algorithm: "PBKDF2-SHA256"
-          })) throw new RoomError(400, "administrator_password_must_differ");
-        } else if (user.admin_password_hash && await verifyAccountPassword(body.newPassword, {
-          salt: user.admin_password_salt, hash: user.admin_password_hash,
-          iterations: user.admin_password_iterations, algorithm: "PBKDF2-SHA256"
-        })) {
+          if (await verifyAccountPassword(body.newPassword, credentialFromRow(user, "account"))) {
+            throw new RoomError(400, "administrator_password_must_differ");
+          }
+        } else if (user.admin_password_hash && await verifyAccountPassword(body.newPassword, credentialFromRow(user, "admin"))) {
           throw new RoomError(400, "account_password_must_differ");
         }
-        // Expensive PBKDF2 work occurs only after a valid, single-use challenge and identity match.
+        // Expensive password hashing occurs only after a valid, single-use challenge and identity match.
         const supplied = await hashAccountPassword(body.newPassword);
         this.ctx.storage.transactionSync(() => {
           if (body.credentialType === "ACCOUNT") {
-            this.ctx.storage.sql.exec("UPDATE merdd_users SET account_password_salt=?,account_password_hash=?,account_password_iterations=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
-              supplied.salt, supplied.hash, supplied.iterations, now, user.id);
+            this.ctx.storage.sql.exec("UPDATE merdd_users SET account_password_salt=?,account_password_hash=?,account_password_iterations=?,account_password_algorithm=?,account_password_cost=?,account_password_block_size=?,account_password_parallelization=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
+              supplied.salt, supplied.hash, supplied.iterations || 0, supplied.algorithm, supplied.cost || 0,
+              supplied.blockSize || 0, supplied.parallelization || 0, now, user.id);
           } else {
-            this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
-              supplied.salt, supplied.hash, supplied.iterations, now, user.id);
+            this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,admin_password_algorithm=?,admin_password_cost=?,admin_password_block_size=?,admin_password_parallelization=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
+              supplied.salt, supplied.hash, supplied.iterations || 0, supplied.algorithm, supplied.cost || 0,
+              supplied.blockSize || 0, supplied.parallelization || 0, now, user.id);
           }
           const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", user.id).toArray()[0];
           this.writeAudit(user.id, body.credentialType === "ACCOUNT" ? "ACCOUNT_PASSWORD_RESET" : "ADMIN_PASSWORD_RESET",
@@ -510,7 +553,7 @@ export class LabRoom extends DurableObject {
         }
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
         const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE email=? COLLATE NOCASE", email).toArray()[0];
-        const credential = row && { salt: row.account_password_salt, hash: row.account_password_hash, iterations: row.account_password_iterations, algorithm: "PBKDF2-SHA256" };
+        const credential = row && credentialFromRow(row, "account");
         const valid = !!row && row.state === "ACTIVE" && !!row.account_password_hash && await verifyAccountPassword(body.password, credential);
         this.ctx.storage.sql.exec("INSERT INTO password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
         if (!valid) return jsonResponse({ error: "invalid_credentials" }, 401);
@@ -540,14 +583,14 @@ export class LabRoom extends DurableObject {
         const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
         if (!row || row.state !== "ACTIVE" || row.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403);
         if (row.admin_password_hash) return jsonResponse({ error: "administrator_password_already_set" }, 409);
-        const accountCredential = { salt: row.account_password_salt, hash: row.account_password_hash, iterations: row.account_password_iterations, algorithm: "PBKDF2-SHA256" };
+        const accountCredential = credentialFromRow(row, "account");
         const accountValid = await verifyAccountPassword(body.accountPassword, accountCredential);
         const newCredential = body.adminPasswordCredential;
-        const validNew = newCredential && newCredential.algorithm === "PBKDF2-SHA256" && typeof newCredential.salt === "string" && typeof newCredential.hash === "string" && Number.isInteger(newCredential.iterations) && newCredential.iterations >= 310000 && newCredential.iterations <= 1000000;
+        const validNew = validPasswordCredential(newCredential);
         this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, accountValid ? 0 : attempts + 1);
         if (!accountValid) return jsonResponse({ error: "invalid_credentials" }, 401);
         if (!validNew) throw new RoomError(400, "invalid_administrator_password");
-        this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,updated_at=? WHERE id=? AND admin_password_hash=''", newCredential.salt, newCredential.hash, newCredential.iterations, now, row.id);
+        this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,admin_password_algorithm=?,admin_password_cost=?,admin_password_block_size=?,admin_password_parallelization=?,updated_at=? WHERE id=? AND admin_password_hash=''", newCredential.salt, newCredential.hash, newCredential.iterations || 0, newCredential.algorithm, newCredential.cost || 0, newCredential.blockSize || 0, newCredential.parallelization || 0, now, row.id);
         const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", row.id).toArray()[0];
         if (!updated.admin_password_hash) return jsonResponse({ error: "administrator_password_already_set" }, 409);
         this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE client_hash=?", clientHash);
@@ -575,7 +618,7 @@ export class LabRoom extends DurableObject {
         const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
         if (row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !row.admin_password_hash) return jsonResponse({ error: "administrator_password_not_set" }, 409);
         const valid = !!row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !!row.admin_password_hash
-          && await verifyAccountPassword(body.password, { salt: row.admin_password_salt, hash: row.admin_password_hash, iterations: row.admin_password_iterations, algorithm: "PBKDF2-SHA256" });
+          && await verifyAccountPassword(body.password, credentialFromRow(row, "admin"));
         this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
         if (!valid) return jsonResponse({ error: "invalid_credentials" }, 401);
         this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE client_hash=?", clientHash);
