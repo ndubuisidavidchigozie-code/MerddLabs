@@ -307,11 +307,14 @@ export default {
     if (url.pathname === "/api/auth/google") {
       if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
       if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      let authStage = "read_request";
       try {
         const bytes = await readBoundedBody(request, 12 * 1024);
         const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
+        authStage = "verify_google_identity";
         const identity = await verifyGoogleIdToken(body.idToken, env, body.nonce);
         if (!body.displayName || !body.avatarId) {
+          authStage = "lookup_existing_account";
           const existingResponse = await roomRequest(env, "/internal/identity/by-sub?sub=" + encodeURIComponent(identity.googleSub));
           if (existingResponse.ok) {
             const existingPayload = await existingResponse.json();
@@ -332,14 +335,17 @@ export default {
         if (!validateAccountPassword(body.accountPassword) || body.accountPassword !== body.accountPasswordConfirm) {
           return jsonResponse({ error: "invalid_account_password" }, 400, decision.allowOrigin);
         }
+        authStage = "hash_account_password";
         const accountPasswordCredential = await hashAccountPassword(body.accountPassword);
         let adminPasswordCredential = null;
         if (identity.email === (typeof env.MERDD_OWNER_EMAIL === "string" ? env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "")) {
           if (!validateAccountPassword(body.adminPassword) || body.adminPassword !== body.adminPasswordConfirm || body.adminPassword === body.accountPassword) {
             return jsonResponse({ error: "invalid_administrator_password" }, 400, decision.allowOrigin);
           }
+          authStage = "hash_administrator_password";
           adminPasswordCredential = await hashAccountPassword(body.adminPassword);
         }
+        authStage = "register_account_storage";
         const registerResponse = await roomRequest(env, "/internal/identity/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -350,12 +356,14 @@ export default {
         });
         const registered = await registerResponse.json();
         if (!registerResponse.ok) return jsonResponse({ error: registered.error || "registration_failed" }, registerResponse.status, decision.allowOrigin);
+        authStage = "create_session";
         const session = await issueSessionToken(env, registered.user);
         return jsonResponse({ ok: true, user: registered.user, token: session.token, expiresAt: session.expiresAt, existing: !!registered.existing }, 200, decision.allowOrigin);
       } catch (error) {
         if (error instanceof IdentityError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
-        return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
+        console.error("merdd_auth_google_failure", { stage: authStage, errorName: error && error.name ? String(error.name).slice(0, 64) : "UnknownError" });
+        return jsonResponse({ error: "authentication_unavailable", diagnostic: authStage }, 503, decision.allowOrigin);
       }
     }
 
