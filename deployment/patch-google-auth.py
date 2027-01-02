@@ -185,6 +185,7 @@ for source_name, target_name in [
     ("lab-room.js", "lab-room.js"),
     ("identity.js", "identity.js"),
     ("password.js", "password.js"),
+    ("record-permissions.js", "record-permissions.js"),
 ]:
     source = worker_source / source_name
     if not source.is_file():
