@@ -42,7 +42,7 @@ def patch_profiles():
     s = s.replace("var sharedSaved = normalizeArticles(rawRead(SHARED_ARTICLES_KEY, []));",
                   "var sharedSaved = rawRead(SHARED_ARTICLES_KEY, []);")
     s = s.replace("if (local.found && Array.isArray(local.value)) own = normalizeArticles(local.value);",
-                  "if (local.found && Array.isArray(local.value)) own = local.value;")
+                  "if (local.found && Array.isArray(local.value)) own = local.value.filter(function (item) { return item && !isSharedArticle(item) && (item.ownerAccountId === profile || item.ownerProfile === profile); });")
     s = s.replace("var item = normalizeArticle(raw);", "var item = Object.assign({}, raw);")
 
     # Names are presentation. Ownership and local storage are always keyed by
@@ -74,11 +74,13 @@ def patch_profiles():
         "var owner = item.ownerProfile || (item.author === 'David' || item.author === 'Mercy' ? item.author : '');",
         "var owner = item.ownerAccountId || item.ownerProfile || '';"
     )
-    write_articles = """function writeArticles(profile,value) {
-    var own = [], invalidOwner = false;
-    (Array.isArray(value) ? value : []).forEach(function (raw) {
+    write_articles = """function writeArticles(profile, value) {
+    if (!Array.isArray(value)) return false;
+    var own = [], shared = [], invalidOwner = false;
+    value.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') return;
       var item = Object.assign({}, raw);
-      if (!item || isSharedArticle(item)) return;
+      if (isSharedArticle(item)) { shared.push(item); return; }
       var owner = item.ownerAccountId || item.ownerProfile || '';
       if (owner !== profile) { invalidOwner = true; return; }
       item.ownerProfile = profile;
@@ -86,10 +88,14 @@ def patch_profiles():
       own.push(item);
     });
     if (invalidOwner) return false;
-    return rawWrite(storageKey(profile, 'merdd_articles'), own);
+    var previousShared = rawRead(SHARED_ARTICLES_KEY, []);
+    var merged = Array.isArray(previousShared) ? previousShared.filter(function (item) {
+      return !shared.some(function (next) { return next && item && next.id === item.id; });
+    }).concat(shared) : shared;
+    return rawWrite(storageKey(profile, 'merdd_articles'), own) && rawWrite(SHARED_ARTICLES_KEY, merged);
   }"""
     s, write_count = re.subn(
-        r"(?ms)^  function writeArticles\\(profile,value\\) \\{.*?^  \\}\\n",
+        r"(?ms)^  function writeArticles\\(profile,\\s*value\\) \\{.*?^  \\}\\n",
         "  " + write_articles.replace("\\n", "\\n  ") + "\\n",
         s,
         count=1,
@@ -98,7 +104,7 @@ def patch_profiles():
         raise SystemExit("Account-safe article writer was not found")
     s = s.replace("      item.ownerProfile = profile;\n      own.push(item);",
                   "      item.ownerProfile = profile;\n      item.ownerAccountId = profile;\n      own.push(item);")
-    s = s.replace("return Object.assign({}, item, {ownerProfile:profile});",
+    s = s.replace("return Object.assign({}, item, {ownerProfile:profile, ownerAccountId:profile});",
                   "return Object.assign({}, item, {ownerProfile:profile, ownerAccountId:profile});")
     s = s.replace("return Object.assign({}, item, {ownerProfile:profile});",
                   "return Object.assign({}, item, {ownerProfile:profile, ownerAccountId:profile});")
