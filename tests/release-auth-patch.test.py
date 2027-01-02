@@ -86,6 +86,53 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         raise SystemExit("Retired Atlas question data remains in the offline cache")
     if re.search(r"\.atlas-(?:map-hint|quiz|performance)", (public / "maps.css").read_text(encoding="utf-8")):
         raise SystemExit("Retired Atlas quiz styling remains in the Merdd 1.0 build")
+    # Static interaction audit: every literal control identifier in the shipped
+    # HTML/JS must have a registered handler or view. Dynamic prefixes are skipped.
+    ui_sources = {}
+    for source_path in list(public.rglob("*.js")) + list(public.rglob("*.html")):
+        ui_sources[str(source_path.relative_to(public))] = source_path.read_text(encoding="utf-8")
+    registries = {
+        "data-action": ["actions"],
+        "data-submit": ["submitActions", "submits"],
+        "data-change": ["changeActions", "changes"],
+        "data-input": ["inputActions", "inputs"],
+        "data-view": ["views"],
+    }
+    for attribute, aliases in registries.items():
+        registered = set()
+        for source in ui_sources.values():
+            for alias in aliases:
+                registered.update(
+                    match.group(1)
+                    for match in re.finditer(
+                        r"(?:M\.)?" + alias + r"\[['\"]([^'\"]+)['\"]\]\s*=",
+                        source,
+                    )
+                )
+                registered.update(
+                    match.group(1)
+                    for match in re.finditer(
+                        r"(?:M\.)?" + alias + r"\.([A-Za-z_$][\w$]*)\s*=",
+                        source,
+                    )
+                )
+        declared = set()
+        for source in ui_sources.values():
+            for match in re.finditer(
+                attribute + r"\s*=\s*['\"]([^'\"]+)['\"]",
+                source,
+            ):
+                value = match.group(1)
+                if re.search(r"[\\$+{}]", value) or value.endswith("-"):
+                    continue
+                declared.add(value)
+        missing = sorted(declared - registered)
+        if missing:
+            raise SystemExit(
+                "Unregistered " + attribute + " handler(s) in Merdd 1.0: "
+                + ", ".join(missing)
+            )
+
     account_ui = (public / "modules" / "account.js").read_text(encoding="utf-8")
     for control in [
         "data-admin-paper-delete",
