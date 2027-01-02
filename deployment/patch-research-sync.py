@@ -347,3 +347,11 @@ if "renderDiscovery() + renderEditorComplete()" in _rs or "renderPublishedNotes(
 if "M.ResearchPublication.listPublished()" not in _fs or "Search scholarly metadata" in _rs:
     raise SystemExit("Emry published-only catalogue or external-search removal guard failed")
 print("Separated the Research workspace from Emry's published-paper library and compacted the menu.")
+
+
+# Ensure the Emry catalogue's live search is registered with the shared input dispatcher.
+_finder2 = _root2 / "modules" / "research-finder.js"
+_fs = _finder2.read_text(encoding="utf-8")
+if "var inputs = M.inputActions || (M.inputActions = {});" not in _fs:
+    _fs = _fs.replace("  var actions = M.actions || (M.actions = {});", "  var actions = M.actions || (M.actions = {});\n  var inputs = M.inputActions || (M.inputActions = {});", 1)
+_finder2.write_text(_fs, encoding="utf-8")
