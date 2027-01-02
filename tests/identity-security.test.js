@@ -205,3 +205,12 @@ test("recovery challenge creation is IP-rate-limited and every reset attempt con
   assert.ok(accountClient.includes("All existing sessions were revoked"));
   assert.ok(worker.includes("newPassword: body.newPassword"));
 });
+
+test("password reset performs PBKDF2 only after consuming a valid challenge and matching Google identity", () => {
+  const resetStart = room.indexOf('if (url.pathname === "/internal/identity/reset-password"');
+  const resetEnd = room.indexOf('if (url.pathname === "/internal/identity/password-login"', resetStart);
+  const resetRoute = room.slice(resetStart, resetEnd);
+  assert.ok(resetRoute.indexOf("UPDATE recovery_challenges SET consumed_at") < resetRoute.indexOf("hashAccountPassword(body.newPassword)"));
+  assert.ok(resetRoute.indexOf("google_sub !== body.identity.googleSub") < resetRoute.indexOf("hashAccountPassword(body.newPassword)"));
+  assert.ok(!worker.includes("hashAccountPassword(body.newPassword)"));
+});
