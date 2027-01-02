@@ -217,10 +217,39 @@ export class LabRoom extends DurableObject {
         attempts INTEGER NOT NULL
       )
     `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS merdd_users (
+        id TEXT PRIMARY KEY,
+        google_sub TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        display_name_key TEXT NOT NULL UNIQUE,
+        avatar_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('STUDENT','ADMINISTRATOR')),
+        state TEXT NOT NULL CHECK (state IN ('ACTIVE','SUSPENDED')),
+        is_owner INTEGER NOT NULL DEFAULT 0 CHECK (is_owner IN (0,1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS merdd_audit_log (
+        id TEXT PRIMARY KEY,
+        actor_user_id TEXT,
+        action TEXT NOT NULL,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        before_json TEXT,
+        after_json TEXT,
+        created_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_audit_created ON merdd_audit_log(created_at DESC)");
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/internal/identity/")) return this.handleIdentity(request, url);
     if (url.pathname === "/api/access-attempt") return this.handleAccessAttempt(request);
     if (url.pathname === "/api/live") return this.handleLive(request);
     if (url.pathname === "/api/records/batch") return this.handleBatch(request);
@@ -246,6 +275,144 @@ export class LabRoom extends DurableObject {
       // SQLite/quota failures stay opaque; clients should retain the queued local write.
       return jsonResponse({ error: "storage_unavailable" }, 503);
     }
+  }
+
+
+  // Internal-only account operations. The public Worker verifies Google tokens and signed sessions
+  // before forwarding these requests; this Durable Object is never exposed directly to browsers.
+  async handleIdentity(request, url) {
+    if (url.pathname === "/internal/identity/register" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 8192));
+        const identity = body && body.identity;
+        const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\\s+/g, " ") : "";
+        const avatarId = body && body.avatarId;
+        const allowedAvatars = new Set(["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"]);
+        if (!identity || typeof identity.googleSub !== "string" || typeof identity.email !== "string"
+          || identity.emailVerified !== true || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(identity.email)
+          || displayName.length < 2 || displayName.length > 32
+          || !/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'’-]*$/u.test(displayName)
+          || !allowedAvatars.has(avatarId)) throw new RoomError(400, "invalid_registration");
+        const email = identity.email.trim().toLowerCase();
+        const sql = this.ctx.storage.sql;
+        const existing = sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", identity.googleSub).toArray()[0];
+        if (existing) return jsonResponse({ ok: true, user: this.publicUser(existing), existing: true }, 200);
+        const byEmail = sql.exec("SELECT id FROM merdd_users WHERE email = ? COLLATE NOCASE", email).toArray()[0];
+        if (byEmail) throw new RoomError(409, "email_already_registered");
+        const ownerEmail = typeof this.env.MERDD_OWNER_EMAIL === "string" ? this.env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
+        const isOwner = !!ownerEmail && email === ownerEmail;
+        if (isOwner && (typeof this.env.MERDD_ADMIN_BOOTSTRAP_CODE !== "string"
+          || body.bootstrapCode !== this.env.MERDD_ADMIN_BOOTSTRAP_CODE)) {
+          throw new RoomError(403, "administrator_verification_required");
+        }
+        const nameKey = displayName.normalize("NFKC").toLocaleLowerCase("en");
+        if (sql.exec("SELECT id FROM merdd_users WHERE display_name_key = ?", nameKey).toArray()[0]) {
+          throw new RoomError(409, "display_name_taken");
+        }
+        const now = Date.now();
+        const user = {
+          id: crypto.randomUUID(), google_sub: identity.googleSub, email, display_name: displayName,
+          display_name_key: nameKey, avatar_id: avatarId,
+          role: isOwner ? "ADMINISTRATOR" : "STUDENT", state: "ACTIVE", is_owner: isOwner ? 1 : 0,
+          created_at: now, updated_at: now
+        };
+        sql.exec(`INSERT INTO merdd_users
+          (id,google_sub,email,display_name,display_name_key,avatar_id,role,state,is_owner,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+          user.id,user.google_sub,user.email,user.display_name,user.display_name_key,user.avatar_id,
+          user.role,user.state,user.is_owner,user.created_at,user.updated_at);
+        this.writeAudit(null, "ACCOUNT_REGISTERED", "USER", user.id, null, user);
+        return jsonResponse({ ok: true, user: this.publicUser(user), existing: false }, 201);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        return jsonResponse({ error: "identity_store_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/by-sub" && request.method === "GET") {
+      const sub = url.searchParams.get("sub") || "";
+      const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", sub).toArray()[0];
+      return row ? jsonResponse({ user: this.publicUser(row) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
+    }
+
+    if (url.pathname === "/internal/identity/by-id" && request.method === "GET") {
+      const id = url.searchParams.get("id") || "";
+      const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", id).toArray()[0];
+      return row ? jsonResponse({ user: this.publicUser(row) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
+    }
+
+    if (url.pathname === "/internal/identity/admin" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 8192));
+        const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", body.actorUserId || "").toArray()[0];
+        if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
+        const target = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", body.targetUserId || "").toArray()[0];
+        if (!target) throw new RoomError(404, "account_not_found");
+        const action = body.action;
+        const allowed = new Set(["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME"]);
+        if (!allowed.has(action)) throw new RoomError(400, "invalid_admin_action");
+        if (target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT"].includes(action)) throw new RoomError(403, "owner_account_protected");
+        const before = this.publicUser(target);
+        const now = Date.now();
+        if (action === "PROMOTE_ADMIN") {
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET role='ADMINISTRATOR', updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "REVOKE_ADMIN") {
+          if (target.role === "ADMINISTRATOR") {
+            const count = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM merdd_users WHERE role='ADMINISTRATOR' AND state='ACTIVE'").toArray()[0].n;
+            if (Number(count) <= 1) throw new RoomError(409, "last_active_administrator");
+          }
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET role='STUDENT', updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "SUSPEND_ACCOUNT") {
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='SUSPENDED', updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "RESTORE_ACCOUNT") {
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='ACTIVE', updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "CHANGE_AVATAR") {
+          const ids = ["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"];
+          if (!ids.includes(body.avatarId)) throw new RoomError(400, "invalid_avatar");
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_id=?, updated_at=? WHERE id=?", body.avatarId, now, target.id);
+        } else if (action === "CHANGE_DISPLAY_NAME") {
+          const name = typeof body.displayName === "string" ? body.displayName.trim().replace(/\\s+/g, " ") : "";
+          if (name.length < 2 || name.length > 32 || !/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'’-]*$/u.test(name)) throw new RoomError(400, "invalid_display_name");
+          const key = name.normalize("NFKC").toLocaleLowerCase("en");
+          const duplicate = this.ctx.storage.sql.exec("SELECT id FROM merdd_users WHERE display_name_key=? AND id<>?", key, target.id).toArray()[0];
+          if (duplicate) throw new RoomError(409, "display_name_taken");
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET display_name=?, display_name_key=?, updated_at=? WHERE id=?", name, key, now, target.id);
+        }
+        const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", target.id).toArray()[0];
+        this.writeAudit(actor.id, action, "USER", target.id, before, this.publicUser(updated));
+        return jsonResponse({ ok: true, user: this.publicUser(updated) }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        return jsonResponse({ error: "identity_store_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/audit" && request.method === "GET") {
+      const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_audit_log ORDER BY created_at DESC LIMIT 200").toArray();
+      return jsonResponse({ entries: rows.map(row => ({
+        id: row.id, actorUserId: row.actor_user_id, action: row.action,
+        resourceType: row.resource_type, resourceId: row.resource_id,
+        before: row.before_json ? JSON.parse(row.before_json) : null,
+        after: row.after_json ? JSON.parse(row.after_json) : null, createdAt: Number(row.created_at)
+      })) }, 200);
+    }
+    return jsonResponse({ error: "not_found" }, 404);
+  }
+
+  publicUser(row) {
+    return {
+      id: row.id, email: row.email, displayName: row.display_name, avatarId: row.avatar_id,
+      role: row.role, state: row.state, isOwner: !!row.is_owner,
+      createdAt: Number(row.created_at), updatedAt: Number(row.updated_at)
+    };
+  }
+
+  writeAudit(actorId, action, resourceType, resourceId, before, after) {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO merdd_audit_log (id,actor_user_id,action,resource_type,resource_id,before_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      crypto.randomUUID(), actorId, action, resourceType, resourceId,
+      before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, Date.now()
+    );
   }
 
   // Writes one validated record only when the caller's base revision matches the current row.
