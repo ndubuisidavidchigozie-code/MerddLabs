@@ -819,6 +819,15 @@ def main():
         raise SystemExit("Fixed-name research author validation remains")
     if "M.Profiles.current()" in read("modules/flashcards-store.js"):
         raise SystemExit("Flashcards still use a display name as the storage key")
+    atlas = read("modules/maps.js")
+    if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", atlas, re.I):
+        raise SystemExit("Question-based map activities remain in Merdd 1.0")
+    if (root / "data/nigeria-atlas-practice.json").exists():
+        raise SystemExit("Retired Atlas question dataset remains in Merdd 1.0")
+    if "nigeria-atlas-practice.json" in read("sw.js"):
+        raise SystemExit("Retired Atlas question dataset remains in the offline precache")
+    if re.search(r"\\.atlas-(?:map-hint|quiz|performance)", read("maps.css")):
+        raise SystemExit("Retired Atlas quiz styling remains in Merdd 1.0")
     print("Account personalization, account-scoped storage, non-destructive legacy handling, and complete question-feature removal applied.")
 
 if __name__ == "__main__":
