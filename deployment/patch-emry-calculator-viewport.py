@@ -58,20 +58,20 @@ emry_overrides = r"""
 .emry-title-glyph .emry-core-glint,
 .emry-title-glyph .emry-satellite,
 .emry-title-glyph .emry-spark { display:none !important; }
-.emry-mark .emry-lens,
-.emry-title-glyph .emry-lens { display:initial !important; fill:none; stroke:url(#emry-lens-light); stroke-width:2.5; }
-.emry-mark .emry-handle,
-.emry-title-glyph .emry-handle { display:initial !important; fill:none; stroke:url(#emry-lens-light); stroke-width:5.4; stroke-linecap:round; }
-.emry-title-glyph .emry-lens,
-.emry-title-glyph .emry-handle { stroke:url(#emry-title-lens-light); }
-.emry-mark .emry-hand-hour,
-.emry-mark .emry-hand-minute,
-.emry-title-glyph .emry-hand-hour,
-.emry-title-glyph .emry-hand-minute { display:initial !important; fill:none; stroke:#c6f8ff; stroke-linecap:round; stroke-width:2.1; transform:none !important; animation:none !important; }
-.emry-mark .emry-hand-minute,
-.emry-title-glyph .emry-hand-minute { stroke:#8eeaff; stroke-width:1.8; }
-.emry-mark .emry-pivot,
-.emry-title-glyph .emry-pivot { display:initial !important; fill:#d6fbff; }
+.emry-fab .emry-mark .emry-lens.emry-lens.emry-lens,
+.emry-title .emry-title-glyph .emry-lens.emry-lens.emry-lens { display:initial !important; fill:none; stroke:url(#emry-lens-light); stroke-width:2.5; }
+.emry-fab .emry-mark .emry-handle.emry-handle.emry-handle,
+.emry-title .emry-title-glyph .emry-handle.emry-handle.emry-handle { display:initial !important; fill:none; stroke:url(#emry-lens-light); stroke-width:5.4; stroke-linecap:round; }
+.emry-title .emry-title-glyph .emry-lens.emry-lens.emry-lens,
+.emry-title .emry-title-glyph .emry-handle.emry-handle.emry-handle { stroke:url(#emry-title-lens-light); }
+.emry-fab .emry-mark .emry-hand-hour.emry-hand-hour.emry-hand-hour,
+.emry-fab .emry-mark .emry-hand-minute.emry-hand-minute.emry-hand-minute,
+.emry-title .emry-title-glyph .emry-hand-hour.emry-hand-hour.emry-hand-hour,
+.emry-title .emry-title-glyph .emry-hand-minute.emry-hand-minute.emry-hand-minute { display:initial !important; fill:none; stroke:#c6f8ff; stroke-linecap:round; stroke-width:2.1; transform:none !important; animation:none !important; }
+.emry-fab .emry-mark .emry-hand-minute.emry-hand-minute.emry-hand-minute,
+.emry-title .emry-title-glyph .emry-hand-minute.emry-hand-minute.emry-hand-minute { stroke:#8eeaff; stroke-width:1.8; }
+.emry-fab .emry-mark .emry-pivot.emry-pivot.emry-pivot,
+.emry-title .emry-title-glyph .emry-pivot.emry-pivot.emry-pivot { display:initial !important; fill:#d6fbff; }
 """
 emry_css.write_text(emry_css.read_text(encoding="utf-8") + "\n" + emry_overrides, encoding="utf-8")
 
