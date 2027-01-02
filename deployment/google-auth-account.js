@@ -9,6 +9,7 @@
   var callback = null;
   var nonce = '';
   var pendingCredential = '';
+  var recoveryState = null;
   var selectedAvatar = 'knight';
   var activeUser = null;
   var adminToken = '';
@@ -200,6 +201,91 @@
         .finally(function () { if (button.isConnected) { button.disabled = false; button.textContent = 'Create account'; } });
     });
   }
+  function startPasswordRecovery() {
+    recoveryState = null;
+    showScreen(
+      '<div class="access-brand"><img src="./icons/merdd-md-192.png" alt="M+D"><span><strong>merdd labs</strong><small>ACCOUNT RECOVERY</small></span></div>' +
+      '<h1>Reset a Merdd password</h1><p class="muted access-copy">Verify the Google identity already linked to your Merdd account. The verification challenge expires after 10 minutes and can only be used once.</p>' +
+      '<form id="merdd-recovery-form" class="account-register">' +
+      '<div><label class="field-label" for="recovery-email">Linked Google account email</label><input class="field" id="recovery-email" type="email" autocomplete="username" required maxlength="254"></div>' +
+      '<div><label class="field-label" for="recovery-type">Password to reset</label><select class="field" id="recovery-type"><option value="ACCOUNT">Merdd account password</option><option value="ADMINISTRATOR">Separate administrator password</option></select></div>' +
+      '<div id="recovery-current-wrap" hidden><label class="field-label" for="recovery-current">Current Merdd account password (required for administrator reset)</label><input class="field" id="recovery-current" type="password" autocomplete="current-password" maxlength="128"></div>' +
+      '<div><label class="field-label" for="recovery-new">New password</label><input class="field" id="recovery-new" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></div>' +
+      '<div><label class="field-label" for="recovery-confirm">Confirm new password</label><input class="field" id="recovery-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></div>' +
+      '<p id="recovery-error" class="account-error" role="alert" aria-live="polite"></p><button class="btn-primary" id="recovery-continue" type="submit">Continue to Google verification</button>' +
+      '<button class="profile-logout" id="recovery-cancel" type="button">Back to sign in</button></form>' +
+      '<div id="recovery-google-slot" class="account-google-slot"></div>'
+    );
+    var form = document.getElementById('merdd-recovery-form');
+    var type = document.getElementById('recovery-type');
+    var currentWrap = document.getElementById('recovery-current-wrap');
+    type.addEventListener('change', function () { currentWrap.hidden = type.value !== 'ADMINISTRATOR'; });
+    document.getElementById('recovery-cancel').addEventListener('click', function () { recoveryState = null; showLogin(''); });
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      var email = String(document.getElementById('recovery-email').value || '').trim();
+      var newPassword = String(document.getElementById('recovery-new').value || '');
+      var confirmPassword = String(document.getElementById('recovery-confirm').value || '');
+      var credentialType = type.value;
+      var currentAccountPassword = String(document.getElementById('recovery-current').value || '');
+      var errorNode = document.getElementById('recovery-error');
+      var button = document.getElementById('recovery-continue');
+      if (newPassword.length < 12 || newPassword.length > 128 || newPassword !== confirmPassword) {
+        errorNode.textContent = 'Use a password of at least 12 characters and confirm it correctly.'; return;
+      }
+      if (credentialType === 'ADMINISTRATOR' && (!currentAccountPassword || currentAccountPassword.length > 128)) {
+        errorNode.textContent = 'Your current Merdd account password is required for an administrator password reset.'; return;
+      }
+      button.disabled = true; button.textContent = 'Creating secure challenge…';
+      try {
+        var challengeResponse = await window.fetch(endpoint + '/api/auth/recovery-challenge', {
+          method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:email})
+        });
+        var challenge = null; try { challenge = await challengeResponse.json(); } catch (error) {}
+        if (!challengeResponse.ok || !challenge || !challenge.nonce) throw new Error(challenge && challenge.error || 'recovery_unavailable');
+        recoveryState = {nonce:challenge.nonce,newPassword:newPassword,confirmPassword:confirmPassword,
+          credentialType:credentialType,currentAccountPassword:currentAccountPassword};
+        errorNode.textContent = 'Now verify the same Google account that is linked to this Merdd account.';
+        button.hidden = true;
+        if (!window.google || !window.google.accounts || !window.google.accounts.id) throw new Error('google_unavailable');
+        window.google.accounts.id.initialize({
+          client_id:clientId, nonce:challenge.nonce, auto_select:false, cancel_on_tap_outside:true,
+          callback:async function (response) {
+            if (!response || !response.credential || !recoveryState) { errorNode.textContent = 'Google verification did not complete.'; return; }
+            var state = recoveryState;
+            errorNode.textContent = 'Verifying identity and updating credentials…';
+            try {
+              var resetResponse = await window.fetch(endpoint + '/api/auth/reset-password', {
+                method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({idToken:response.credential,nonce:state.nonce,credentialType:state.credentialType,
+                  newPassword:state.newPassword,confirmPassword:state.confirmPassword,currentAccountPassword:state.currentAccountPassword})
+              });
+              var reset = null; try { reset = await resetResponse.json(); } catch (error) {}
+              if (!resetResponse.ok) throw new Error(reset && reset.error || 'password_reset_failed');
+              recoveryState = null;
+              showLogin('Password updated. All existing sessions were revoked. Sign in again with your new password.');
+            } catch (error) {
+              errorNode.textContent = error.message === 'current_account_password_required' ? 'The current Merdd account password is incorrect.' :
+                error.message === 'administrator_required' ? 'This Google account does not have administrator access.' :
+                error.message === 'recovery_challenge_expired' || error.message === 'recovery_challenge_already_used' ? 'This recovery challenge expired or was already used. Start again.' :
+                'Password reset failed. Check your details and start a new recovery attempt.';
+              recoveryState = null; button.hidden = false;
+            }
+          }
+        });
+        var slot = document.getElementById('recovery-google-slot');
+        slot.innerHTML = '';
+        window.google.accounts.id.renderButton(slot,{type:'standard',theme:'filled_blue',size:'large',shape:'pill',text:'continue_with',width:280});
+      } catch (error) {
+        errorNode.textContent = error.message === 'google_unavailable' ? 'Google verification is unavailable. Check your connection and try again.' :
+          'Could not start recovery. Check the email and try again.';
+        button.disabled = false; button.textContent = 'Continue to Google verification';
+      }
+    });
+  }
+
   function showLogin(message) {
     showScreen(
       '<div class="access-brand"><img src="./icons/merdd-md-192.png" alt="M+D"><span><strong>merdd labs</strong><small>SECURE SCHOOL WORKSPACE</small></span></div>' +
@@ -207,12 +293,14 @@
       '<p class="muted access-copy">The shared workspace passcode is accepted. Sign in with your Google account to open your own student or administrator account.</p>' +
       '<div id="google-signin-slot" class="account-google-slot"></div>' +
       '<div class="account-register"><p class="eyebrow">OR USE YOUR MERDD PASSWORD</p><form id="merdd-password-login" class="account-register"><div><label class="field-label" for="merdd-login-email">Google account email</label><input class="field" id="merdd-login-email" type="email" autocomplete="username" required maxlength="254"></div><div><label class="field-label" for="merdd-login-password">Merdd account password</label><input class="field" id="merdd-login-password" type="password" autocomplete="current-password" required maxlength="128"></div><button class="btn-primary" type="submit">Sign in with password</button></form></div>' +
+      '<button class="profile-logout" type="button" id="account-forgot-password">Forgot a Merdd password?</button>' +
       '<p id="account-error" class="account-error" role="alert" aria-live="polite">' + escapeHtml(message || '') + '</p>' +
       '<p class="access-footnote">Your Google identity is verified by Merdd’s server. Student accounts cannot grant themselves administrator access.</p>' +
       '<button class="profile-logout" type="button" id="account-lock">Lock and return to passcode</button>'
     );
     var lock = document.getElementById('account-lock');
     lock.addEventListener('click', function () { if (M.Access && M.Access.lock) M.Access.lock(); });
+    document.getElementById('account-forgot-password').addEventListener('click', startPasswordRecovery);
     var passwordForm = document.getElementById('merdd-password-login');
     passwordForm.addEventListener('submit', function (event) {
       event.preventDefault();
