@@ -1,0 +1,76 @@
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCHIVE = ROOT / "Merdd-Labs-v10-release-candidate.zip"
+PATCHER = ROOT / "deployment" / "patch-google-auth.py"
+ACCOUNT_CLIENT = ROOT / "deployment" / "google-auth-account.js"
+WORKER = ROOT / "worker"
+
+if not ARCHIVE.is_file():
+    raise SystemExit("Tracked v10 release archive is missing")
+if not ACCOUNT_CLIENT.is_file():
+    raise SystemExit("Google account client source is missing")
+
+with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
+    temp_path = Path(temp)
+    with zipfile.ZipFile(ARCHIVE) as archive:
+        archive.extractall(temp_path)
+    public = temp_path / "merdd-phase4" / "public"
+    if not (public / "index.html").is_file():
+        raise SystemExit("Expected public/index.html in v10 archive")
+    result = subprocess.run(
+        [sys.executable, str(PATCHER), str(public)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        raise SystemExit(result.returncode)
+
+    release = public.parent
+    expected = {
+        release / "cloudflare" / "worker.js": WORKER / "index.js",
+        release / "cloudflare" / "lab-room.js": WORKER / "lab-room.js",
+        release / "cloudflare" / "identity.js": WORKER / "identity.js",
+        release / "cloudflare" / "password.js": WORKER / "password.js",
+    }
+    for destination, source in expected.items():
+        if not destination.is_file() or destination.read_bytes() != source.read_bytes():
+            raise SystemExit(f"Worker module missing or stale after patch: {destination.name}")
+
+    config = (public / "config.js").read_text(encoding="utf-8")
+    if 'syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"' not in config:
+        raise SystemExit("The v10 frontend is not configured for the auth/sync Worker")
+    if "googleClientId:" not in config:
+        raise SystemExit("The public Google OAuth client ID was not installed")
+    wrangler = (release / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8")
+    for required in [
+        'MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"',
+        'GOOGLE_CLIENT_ID = "',
+        'MERDD_OWNER_EMAIL = "',
+    ]:
+        if required not in wrangler:
+            raise SystemExit(f"Missing Worker configuration: {required}")
+    if not (public / "modules" / "account.js").is_file():
+        raise SystemExit("Account client was not installed")
+    if not (public / "avatars" / "avatar-symbol-sheet.webp").is_file():
+        raise SystemExit("Avatar sprite was not generated")
+
+    js_files = list(public.rglob("*.js")) + list((release / "cloudflare").glob("*.js"))
+    failures = []
+    for path in js_files:
+        check = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
+        if check.returncode:
+            failures.append((str(path.relative_to(release)), check.stderr))
+    if failures:
+        for path, error in failures:
+            print(f"Syntax error in {path}:\n{error}", file=sys.stderr)
+        raise SystemExit(f"{len(failures)} JavaScript syntax checks failed")
+
+print("v10 authentication patch integration passed: account client, avatars, Worker modules, config and JavaScript syntax.")
