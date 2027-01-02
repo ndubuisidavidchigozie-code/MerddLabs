@@ -227,7 +227,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/auth/google", "/api/admin/users", "/api/admin/audit"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/admin/users", "/api/admin/audit"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -282,6 +282,13 @@ export default {
       } catch {
         return jsonResponse({ error: "access_unavailable" }, 503, decision.allowOrigin);
       }
+    }
+
+    if (url.pathname === "/api/access/session") {
+      if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, OPTIONS" });
+      const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
+      if (!claims || claims.sub) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+      return jsonResponse({ ok: true, expiresAt: claims.exp }, 200, decision.allowOrigin);
     }
 
     if (url.pathname === "/api/auth/google") {
