@@ -34,7 +34,7 @@ replacement = r'''  M.views.tools=function(){
         '</div></section></div>';
     }
     if(tab==='calc'){
-      return '<div class="tools-workspace"><section class="calculator-device" aria-label="Scientific calculator"><div class="calculator-brand"><strong>MERDD</strong><span>SCIENTIFIC CALCULATOR<small>DEG · RAD · MATH</small></span></div><div class="calc-lcd"><div class="calc-status"><span>'+(M.calcDegrees?'DEG':'RAD')+'</span><span>'+(M.calcHyp?'HYP':'NORM')+'</span><span>MERDD</span></div><label class="sr-only" for="calc-input">Calculator expression</label><textarea id="calc-input" class="calc-display" rows="2" inputmode="decimal" maxlength="120" aria-label="Calculator expression">'+M.escape(M.calcExpression||'')+'</textarea><div id="calc-result" class="calc-result" aria-live="polite">'+M.escape(M.calcResult||'Enter an expression or use the keys.')+'</div></div><div class="calc-keypad">'+calcKeypadMarkup()+'</div><details class="calc-history"><summary>Calculator help & history</summary><p class="small-note">Use parentheses for functions, such as sin(30). MODE switches degrees/radians. Results are calculated locally.</p></details></section></div>';
+      return '<div class="tools-workspace calculator-screen"><section class="calculator-device" aria-label="Scientific calculator"><div class="calculator-brand"><strong>MERDD</strong><span>SCIENTIFIC CALCULATOR<small>DEG · RAD · MATH</small></span></div><div class="calc-lcd"><div class="calc-status"><span>'+(M.calcDegrees?'DEG':'RAD')+'</span><span>'+(M.calcHyp?'HYP':'NORM')+'</span><span>MERDD</span></div><label class="sr-only" for="calc-input">Calculator expression</label><textarea id="calc-input" class="calc-display" rows="2" inputmode="decimal" maxlength="120" aria-label="Calculator expression">'+M.escape(M.calcExpression||'')+'</textarea><div id="calc-result" class="calc-result" aria-live="polite">'+M.escape(M.calcResult||'Enter an expression or use the keys.')+'</div></div><div class="calc-keypad">'+calcKeypadMarkup()+'</div><details class="calc-history"><summary>Calculator help & history</summary><p class="small-note">Use parentheses for functions, such as sin(30). MODE switches degrees/radians. Results are calculated locally.</p></details></section></div>';
     }
     var tabs='<div class="row" role="tablist"><button class="filter-chip" data-action="tools-tab" data-tab="dashboard">All tools</button><button class="filter-chip" data-action="tools-tab" data-tab="stats" aria-pressed="'+(tab==='stats')+'">Statistics</button><button class="filter-chip" data-action="tools-tab" data-tab="solvers" aria-pressed="'+(tab==='solvers')+'">Formula solvers</button><button class="filter-chip" data-action="tools-tab" data-tab="convert" aria-pressed="'+(tab==='convert')+'">Unit converter</button><button class="filter-chip" data-action="tools-tab" data-tab="science" aria-pressed="'+(tab==='science')+'">Scientific tools</button></div>';
     var body='';
@@ -64,5 +64,56 @@ extra = r"""
 @media(max-width:420px) { .tool-launch-grid { grid-template-columns:1fr; } .tool-launch-card { min-height:68px; } }
 
 """
-css.write_text(css.read_text(encoding='utf-8')+'\n'+extra, encoding='utf-8')
+
+calculator_fit = r"""
+/* Calculator-only screen: use the available app space without squeezing the keypad. */
+.calculator-screen {
+  display:flex !important; flex-direction:column; width:100%; height:100%;
+  min-height:0; max-height:100%; overflow:hidden; padding:0 4px 4px;
+}
+.calculator-screen > .calculator-device {
+  box-sizing:border-box; display:flex; flex:1 1 auto; flex-direction:column;
+  width:100%; max-width:none; height:100%; min-height:0; max-height:100%;
+  margin:0; padding:clamp(5px,1.5vw,10px); gap:clamp(4px,1vh,8px);
+  overflow:hidden;
+}
+.calculator-screen .calculator-brand { flex:0 0 auto; min-height:30px; margin:0; }
+.calculator-screen .calc-lcd {
+  flex:0 0 auto; min-height:78px; max-height:clamp(82px,17vh,132px);
+  margin:0; overflow:hidden;
+}
+.calculator-screen .calc-display { min-height:34px; max-height:64px; }
+.calculator-screen .calc-keypad {
+  display:grid; grid-template-rows:repeat(10,minmax(0,1fr));
+  flex:1 1 auto; min-height:0; width:100%; gap:clamp(3px,.65vh,7px);
+  overflow:hidden;
+}
+.calculator-screen .calc-top-row,
+.calculator-screen .calc-nav-layout,
+.calculator-screen .calc-row {
+  display:flex; flex:1 1 0; min-height:0; width:100%;
+  gap:clamp(3px,.65vh,7px);
+}
+.calculator-screen .calc-nav-layout { display:grid; }
+.calculator-screen .calc-edge-stack { display:flex; flex-direction:column; min-height:0; gap:3px; }
+.calculator-screen .calc-key,
+.calculator-screen .calc-keypad button {
+  box-sizing:border-box; min-height:0 !important; height:100%;
+  padding:2px; font-size:clamp(.72rem,2.8vw,1rem);
+}
+.calculator-screen .calc-history { flex:0 0 auto; margin:0; }
+.calculator-screen .calc-history summary { padding:3px 2px; }
+@media(max-width:420px) {
+  .calculator-screen { padding:0 2px 2px; }
+  .calculator-screen > .calculator-device { padding:4px; gap:3px; }
+  .calculator-screen .calc-keypad { gap:3px; }
+  .calculator-screen .calc-top-row,
+  .calculator-screen .calc-nav-layout,
+  .calculator-screen .calc-row { gap:3px; }
+  .calculator-screen .calc-key,
+  .calculator-screen .calc-keypad button { font-size:clamp(.68rem,3vw,.9rem); }
+}
+"""
+css.write_text(css.read_text(encoding='utf-8')+'\\n'+extra+'\\n'+calculator_fit, encoding='utf-8')
+
 print('Tools dashboard and dedicated calculator viewport applied.')
