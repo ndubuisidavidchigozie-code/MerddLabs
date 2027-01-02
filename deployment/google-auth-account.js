@@ -131,6 +131,10 @@
       if (!result.response.ok) {
         var messages = {
           administrator_verification_required:'The administrator verification code is incorrect or not configured.',
+          invalid_account_password:'The Merdd account password must be at least 12 characters and match its confirmation.',
+          invalid_administrator_password:'The separate administrator password must be at least 12 characters, match its confirmation, and differ from the account password.',
+          administrator_password_required:'An administrator password is required for the owner account.',
+          account_already_registered:'This Google account already has a Merdd account. Sign in instead of registering again.',
           display_name_taken:'That display name is already in use. Choose another.',
           email_already_registered:'This email is already linked to another account. Contact an administrator.',
           account_not_found:'Account not found. Start registration again.',
