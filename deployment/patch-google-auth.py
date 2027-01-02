@@ -133,4 +133,44 @@ if old not in s:
 s = s.replace(old, new)
 app.write_text(s, encoding="utf-8")
 
+
+# Install the server-verified Google identity and password/RBAC Worker beside the
+# release's existing Cloudflare configuration. The public config contains only
+# public endpoints and OAuth client ID; all secrets remain Cloudflare secrets.
+repo_root = Path(__file__).resolve().parent.parent
+worker_source = repo_root / "worker"
+cloudflare = root / "cloudflare"
+wrangler = cloudflare / "wrangler.toml"
+if not wrangler.is_file():
+    raise SystemExit(f"Cloudflare Worker configuration not found: {wrangler}")
+for source_name, target_name in [
+    ("index.js", "worker.js"),
+    ("lab-room.js", "lab-room.js"),
+    ("identity.js", "identity.js"),
+    ("password.js", "password.js"),
+]:
+    source = worker_source / source_name
+    if not source.is_file():
+        raise SystemExit(f"Worker source is missing: {source}")
+    (cloudflare / target_name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+wrangler_text = wrangler.read_text(encoding="utf-8")
+wrangler_text = wrangler_text.replace(
+    'MERDD_ALLOWED_ORIGIN = "https://replace-with-github-owner.github.io"',
+    'MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"'
+)
+if 'GOOGLE_CLIENT_ID =' not in wrangler_text:
+    wrangler_text = wrangler_text.replace(
+        '[vars]\n',
+        '[vars]\nGOOGLE_CLIENT_ID = "727015639349-54v5ep9c5dtjp89r6c0ah7msgv1tf70r.apps.googleusercontent.com"\nMERDD_OWNER_EMAIL = "david35ij@gmail.com"\n'
+    )
+wrangler.write_text(wrangler_text, encoding="utf-8")
+
+# Configure the static PWA to call the already-created Worker. The Worker must
+# still be deployed separately after its required secrets are configured.
+config_text = config.read_text(encoding="utf-8")
+config_text = config_text.replace('syncBaseUrl: ""', 'syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"')
+config.write_text(config_text, encoding="utf-8")
+
+print("Google account onboarding, account-bound local profiles, avatar sheet, and Cloudflare auth Worker installed.")
 print("Google account onboarding, account-bound local profiles, and avatar sheet installed.")
