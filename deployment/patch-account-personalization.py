@@ -637,12 +637,161 @@ def remove_periodic_quizzes():
     write("modules/home.js", home)
 
 
-def patch_copy():
-    science = read("modules/science-ui.js")
-    science = science.replace("M.toast('Question not generated: '+err.message);",
-                              "M.toast('The practice question could not be created. Try again or choose another tool.');")
-    write("modules/science-ui.js", science)
+def remove_anatomy_quiz():
+    source = read("modules/anatomy.js")
 
+    def remove_function(text, name):
+        one_line = r"(?m)^  function " + re.escape(name) + r"\([^\n]*\)\s*\{[^\n]*\}\n"
+        result, count = re.subn(one_line, "", text, count=1)
+        if count == 1:
+            return result
+        multi_line = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\)\s*\{.*?^  \}\n"
+        result, count = re.subn(multi_line, "", text, count=1)
+        if count != 1:
+            raise SystemExit("Could not remove Anatomy quiz function: " + name)
+        return result
+
+    source = source.replace("quiz:null,stats:null,", "")
+    for name in [
+        "profileName", "statsKey", "blankStats", "readStats",
+        "quizStatsMarkup", "quizMarkup", "randomize", "startQuestion", "answerQuestion",
+    ]:
+        source = remove_function(source, name)
+
+    source = source.replace(
+        "          jambRelevance:(base.jambRelevance || []).slice(), facts:(base.facts || []).slice(), pronunciation:base.pronunciation || {},\n",
+        "          facts:(base.facts || []).slice(), pronunciation:base.pronunciation || {},\n",
+    )
+    source = source.replace(
+        "          relatedStructures:related, quizFunction:base.quizFunction || (base.functions || [])[0] || '',\n",
+        "          relatedStructures:related,\n",
+    )
+    source = re.sub(
+        r"(?m)^\s*'<section class=\"anatomy-info-section anatomy-jamb\".*\n",
+        "",
+        source,
+    )
+    source = source.replace(
+        "Biology explanations are concise, original summaries aligned with standard anatomy and physiology teaching. JAMB sections describe useful topic patterns, not verified past-question claims.",
+        "Biology explanations are concise, original summaries aligned with standard anatomy and physiology teaching. The catalog is a visual reference for anatomy and physiology.",
+    )
+    source = source.replace(" + quizMarkup() + ", " + ")
+    source = source.replace("    state.quiz = null;\n", "")
+    source = source.replace(";state.quiz=null;rerender();", ";rerender();")
+    source = re.sub(r"(?m)^  actions\['anatomy-quiz-[^\n]*\n", "", source)
+    source = re.sub(
+        r"(?m)^  if \(M\.Profiles && typeof M\.Profiles\.onChange === 'function'\) M\.Profiles\.onChange\(function\(\)\{state\.stats=readStats\(\);state\.quiz=null;\}\);\n",
+        "",
+        source,
+    )
+    source = source.replace("  state.stats=readStats();\n", "")
+    source = source.replace(" + '\\n\\nJAMB focus: ' + item.jambRelevance[0]", "")
+
+    if re.search(r"quiz|question|jambRelevance|quizFunction|anatomy-jamb", source, re.I):
+        remaining = [
+            f"{index + 1}: {line.strip()}"
+            for index, line in enumerate(source.splitlines())
+            if re.search(r"quiz|question|jambRelevance|quizFunction|anatomy-jamb", line, re.I)
+        ]
+        raise SystemExit("Anatomy knowledge-check code remains: " + " || ".join(remaining[:10]))
+    write("modules/anatomy.js", source)
+
+    data_path = root / "data/anatomy-structures.json"
+    anatomy_data = json.loads(data_path.read_text(encoding="utf-8"))
+
+    def strip_quiz_fields(value):
+        if isinstance(value, dict):
+            value.pop("quizFunction", None)
+            value.pop("jambRelevance", None)
+            for child in value.values():
+                strip_quiz_fields(child)
+        elif isinstance(value, list):
+            for child in value:
+                strip_quiz_fields(child)
+
+    strip_quiz_fields(anatomy_data)
+    data_path.write_text(json.dumps(anatomy_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+    css = read("anatomy.css")
+    css = css.replace(
+        ".anatomy-visual-card, .anatomy-detail-card, .anatomy-quiz",
+        ".anatomy-visual-card, .anatomy-detail-card",
+    )
+    css = "".join(
+        line for line in css.splitlines(keepends=True)
+        if not re.search(r"\.anatomy-(?:quiz|answer|question|jamb)", line)
+    )
+    write("anatomy.css", css)
+
+
+def remove_science_practice():
+    source = read("modules/science-ui.js")
+    source = source.replace(
+        "  var E = M.science, STORAGE_KEY = 'merdd_science_practice_v1';",
+        "  var E = M.science;",
+    )
+    source = source.replace(
+        ",practiceOpen:false,practiceTool:'force',difficulty:'medium',question:null,practiceAnswer:'',practiceFeedback:'',showSolution:false",
+        "",
+    )
+    source = re.sub(r"(?m)^  var progress = .*?\n", "", source)
+
+    def remove_function(text, name):
+        one_line = r"(?m)^  function " + re.escape(name) + r"\([^\n]*\)\s*\{[^\n]*\}\n"
+        result, count = re.subn(one_line, "", text, count=1)
+        if count == 1:
+            return result
+        multi_line = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\)\s*\{.*?^  \}\n"
+        result, count = re.subn(multi_line, "", text, count=1)
+        if count != 1:
+            raise SystemExit("Could not remove Science practice function: " + name)
+        return result
+
+    for name in ["solutionPreview", "practiceMarkup", "storeProgress"]:
+        source = remove_function(source, name)
+
+    source = source.replace("+practiceMarkup()+", "+")
+    source = source.replace(
+        "searchable references and optional practice — built to show how each answer is obtained.",
+        "searchable references, with worked solutions that show how each result is obtained.",
+    )
+    source = re.sub(
+        r"(?m)^  (?:actions|changes|inputs|submits)\['science-practice-[^\n]*\n",
+        "",
+        source,
+    )
+    source = re.sub(r"(?m)^  changes\['science-difficulty'\][^\n]*\n", "", source)
+
+    if re.search(r"practice|question|quiz|mistake", source, re.I):
+        remaining = [
+            f"{index + 1}: {line.strip()}"
+            for index, line in enumerate(source.splitlines())
+            if re.search(r"practice|question|quiz|mistake", line, re.I)
+        ]
+        raise SystemExit("Science question/practice code remains: " + " || ".join(remaining[:10]))
+    write("modules/science-ui.js", source)
+
+    engine = read("modules/science-engine.js")
+    engine = re.sub(r"(?m)^  var PRACTICE_IDS=.*\n", "", engine)
+    engine = remove_function(engine, "solvePracticeQuestion")
+    engine = engine.replace(
+        "formulaReference:REF_FORMULAS, referenceCategories:SUBJECT_CATEGORIES, practiceToolIds:PRACTICE_IDS,",
+        "formulaReference:REF_FORMULAS, referenceCategories:SUBJECT_CATEGORIES,",
+    )
+    engine = engine.replace("    generatePractice:solvePracticeQuestion,\n", "")
+    if re.search(r"practice|question|quiz", engine, re.I):
+        raise SystemExit("Science question generator remains in modules/science-engine.js")
+    write("modules/science-engine.js", engine)
+
+    css = read("scientific-tools.css")
+    css = "".join(
+        line for line in css.splitlines(keepends=True)
+        if not re.search(r"\.science-(?:practice|question|mistakes)", line)
+    )
+    write("scientific-tools.css", css)
+
+
+def patch_copy():
     research = read("modules/research.js")
     research = research.replace("This document does not belong to the active workspace.",
                                 "This document isn’t linked to your signed-in account.")
@@ -875,6 +1024,8 @@ def main():
     remove_quest_surfaces()
     remove_atlas_quiz()
     remove_periodic_quizzes()
+    remove_anatomy_quiz()
+    remove_science_practice()
     patch_copy()
 
     # Fail closed if obsolete destinations or fixed-name author restrictions remain.
