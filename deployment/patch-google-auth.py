@@ -224,3 +224,15 @@ if not setup_guide.is_file():
 )
 
 print("Google account onboarding, account-bound local profiles, avatar sheet, Worker modules, and deployment guide installed.")
+
+# Temporary staging-only inspection of the legal UI source; removed after the targeted patch.
+for target in (public / "modules" / "legal.js", public / "modules" / "home.js"):
+    if target.is_file():
+        lines = target.read_text(encoding="utf-8").splitlines()
+        print("LEGAL_SOURCE_FILE", target.name, "LINES", len(lines))
+        for number, line in enumerate(lines, 1):
+            if re.search(r"draft|awaiting approval|privacy policy|legal notice|terms of use|copyright|usage notice", line, re.I):
+                start, end = max(1, number - 2), min(len(lines), number + 3)
+                print("LEGAL_SOURCE_MATCH", target.name, number)
+                for index in range(start, end + 1):
+                    print(f"{index}: {lines[index - 1]}")
