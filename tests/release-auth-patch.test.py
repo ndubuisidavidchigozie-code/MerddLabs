@@ -52,6 +52,18 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         text=True,
         capture_output=True,
     )
+
+    with zipfile.ZipFile(ARCHIVE) as archive:
+        original_legal = archive.read("merdd-phase4/public/modules/legal.js")
+    legal_path = public / "modules" / "legal.js"
+    if legal_path.read_bytes() != original_legal:
+        raise SystemExit("Legal Notice, Privacy Policy or Terms of Use was altered by the cleanup pipeline")
+    legal_text = legal_path.read_text(encoding="utf-8")
+    copyright_notice = "© NDUBUISI DAVID CHIGOZIE. All rights reserved, subject to applicable law and the respective rights of third-party content owners."
+    if legal_text.count(copyright_notice) < 2:
+        raise SystemExit("The requested copyright notice is not present in both Legal Notice and Privacy Policy")
+    if any(label in legal_text for label in ["Draft awaiting approval", "Documents are not approved", "Not approved for use"]):
+        raise SystemExit("An obsolete legal approval warning remains in the document UI")
     if personalization.returncode:
         print(personalization.stdout)
         print(personalization.stderr, file=sys.stderr)
