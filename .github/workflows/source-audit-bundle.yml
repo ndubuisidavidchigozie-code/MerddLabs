@@ -1,0 +1,39 @@
+name: Temporary Merdd source bundle for audit
+
+on:
+  push:
+    branches: [feature/google-auth-rbac]
+    paths:
+      - '.github/workflows/source-audit-bundle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract audited source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-source
+          python3 - <<'PY'
+          import zipfile,pathlib,shutil
+          z=zipfile.ZipFile("Merdd-Labs-v10-release-candidate.zip")
+          selected=[n for n in z.namelist() if n.startswith("merdd-phase4/public/modules/") and n.endswith(".js")]
+          selected += [n for n in z.namelist() if n.startswith("merdd-phase4/public/") and (n.endswith("/index.html") or n.endswith("/sw.js"))]
+          selected += ["merdd-phase4/cloudflare/worker.js","merdd-phase4/cloudflare/lab-room.js","merdd-phase4/cloudflare/README.md"]
+          for name in selected:
+            target=pathlib.Path("audit-source")/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(z.read(name))
+          print("BUNDLED_SOURCE_FILES",len(selected))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: merdd-source-audit
+          path: audit-source/
+          if-no-files-found: error
+          retention-days: 1
