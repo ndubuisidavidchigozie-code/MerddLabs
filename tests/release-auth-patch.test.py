@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         raise SystemExit("Retired Atlas question data remains in the Merdd 1.0 build")
     if "nigeria-atlas-practice.json" in (public / "sw.js").read_text(encoding="utf-8"):
         raise SystemExit("Retired Atlas question data remains in the offline cache")
-    if re.search(r"\\.atlas-(?:map-hint|quiz|performance)", (public / "maps.css").read_text(encoding="utf-8")):
+    if re.search(r"\.atlas-(?:map-hint|quiz|performance)", (public / "maps.css").read_text(encoding="utf-8")):
         raise SystemExit("Retired Atlas quiz styling remains in the Merdd 1.0 build")
     account_ui = (public / "modules" / "account.js").read_text(encoding="utf-8")
     for control in [
