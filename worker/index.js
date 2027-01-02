@@ -149,6 +149,7 @@ async function sessionKey(env) {
 async function issueSessionToken(env, user = null, administrator = false) {
   const issuedAt = Math.floor(Date.now() / 1000);
   const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", iat: issuedAt, exp: issuedAt + (administrator ? 10 * 60 : SESSION_TTL_SECONDS) };
+  if (user && Number.isInteger(user.credentialVersion)) claims.cv = user.credentialVersion;
   if (user && typeof user.id === "string") claims.sub = user.id;
   if (administrator) claims.admin = true;
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify(claims)));
@@ -212,6 +213,8 @@ async function currentUser(env, token) {
     if (!response.ok) return null;
     const payload = await response.json();
     if (!payload.user || payload.user.state !== "ACTIVE") return null;
+    // Reject tokens minted before a server-side credential rotation.
+    if (!Number.isInteger(claims.cv) || claims.cv !== payload.user.credentialVersion) return null;
     return payload.user;
   } catch {
     return null;
