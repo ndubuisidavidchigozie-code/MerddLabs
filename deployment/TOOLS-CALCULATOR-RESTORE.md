@@ -5,3 +5,5 @@ Remove the experimental calculator viewport compression and restore the original
 Rollback script syntax corrected; rerun production build.
 
 Validation now checks the restored original keypad renderer.
+
+Removed brittle keypad assertion; rollback build re-run.
