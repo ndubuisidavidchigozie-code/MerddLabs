@@ -65,7 +65,7 @@ test("account and audit data persist in the Durable Object SQLite store", () => 
   assert.ok(room.includes("internal/identity/audit"));
 });
 
-test("display names are globally unique after Unicode, whitespace and case normalization", () => {
+test("display names are globally unique after Unicode, whitespace and case normalization, including database conflicts", () => {
   assert.match(room, /display_name_key TEXT NOT NULL UNIQUE/);
   assert.ok(room.includes('displayName.normalize("NFKC").toLocaleLowerCase("en")'));
   assert.ok(room.includes('WHERE display_name_key = ?'));
