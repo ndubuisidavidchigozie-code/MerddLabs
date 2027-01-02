@@ -48,7 +48,11 @@ jobs:
                               if pos < 0: break
                               hits.append((term, pos, text[max(0,pos-180):min(len(text),pos+360)].replace('\\n',' ')))
                               pos += len(term)
-                      if hits:
+                      if name == 'merdd-phase4/public/modules/legal.js':
+                          print('LEGAL_SOURCE_BEGIN')
+                          print(text)
+                          print('LEGAL_SOURCE_END')
+                      elif hits:
                           print('FILE', name, 'BYTES', len(raw))
                           for term,pos,context in hits[:24]:
                               print('MATCH', repr(term), 'AT', pos, repr(context))
