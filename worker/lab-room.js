@@ -364,7 +364,7 @@ export class LabRoom extends DurableObject {
         if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
         // Keep the database UNIQUE index authoritative even if a duplicate claim
         // reaches the INSERT path; surface the same safe conflict as the pre-check.
-        if (error && /UNIQUE constraint failed: merdd_users\\.display_name_key/i.test(String(error.message || error))) {
+        if (error && /UNIQUE constraint failed: merdd_users\.display_name_key/i.test(String(error.message || error))) {
           return jsonResponse({ error: "display_name_taken" }, 409);
         }
         return jsonResponse({ error: "identity_store_unavailable" }, 503);
