@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { normalizeEmail, validateDisplayName, isValidAvatarId, verifyGoogleIdToken, IdentityError, AVATAR_IDS } from "../worker/identity.js";
 
-globalThis.crypto = webcrypto;
+if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
 
 function base64url(bytes) {
   const data = typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes);
