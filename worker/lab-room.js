@@ -336,7 +336,11 @@ export class LabRoom extends DurableObject {
         const blocked = sql.exec("SELECT email FROM merdd_banned_identities WHERE email = ? COLLATE NOCASE OR google_sub = ? LIMIT 1", email, identity.googleSub).toArray()[0];
         if (blocked) throw new RoomError(403, "account_banned");
         const existing = sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", identity.googleSub).toArray()[0];
-        if (existing) return jsonResponse({ ok: true, user: this.publicUser(existing), existing: true }, 200);
+        if (existing) return jsonResponse({ error: "account_already_registered" }, 409);
+        const accountCredential = body.accountPasswordCredential;
+        const adminCredential = body.adminPasswordCredential;
+        const validCredential = (value) => value && value.algorithm === "PBKDF2-SHA256" && typeof value.salt === "string" && typeof value.hash === "string" && Number.isInteger(value.iterations) && value.iterations >= 310000 && value.iterations <= 1000000;
+        if (!validCredential(accountCredential)) throw new RoomError(400, "account_password_required");
         const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\s+/g, " ") : "";
         const avatarId = body && body.avatarId;
         const allowedAvatars = new Set(["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"]);
@@ -350,6 +354,8 @@ export class LabRoom extends DurableObject {
         if (isOwner && !constantTimeTextEqual(body.bootstrapCode, this.env.MERDD_ADMIN_BOOTSTRAP_CODE)) {
           throw new RoomError(403, "administrator_verification_required");
         }
+        if (isOwner && !validCredential(adminCredential)) throw new RoomError(400, "administrator_password_required");
+        if (!isOwner && adminCredential) throw new RoomError(400, "administrator_credentials_not_allowed");
         const nameKey = displayName.normalize("NFKC").toLocaleLowerCase("en");
         if (sql.exec("SELECT id FROM merdd_users WHERE display_name_key = ?", nameKey).toArray()[0]) {
           throw new RoomError(409, "display_name_taken");
@@ -359,13 +365,22 @@ export class LabRoom extends DurableObject {
           id: crypto.randomUUID(), google_sub: identity.googleSub, email, display_name: displayName,
           display_name_key: nameKey, avatar_id: avatarId,
           role: isOwner ? "ADMINISTRATOR" : "STUDENT", state: "ACTIVE", is_owner: isOwner ? 1 : 0,
+          account_password_salt: accountCredential.salt, account_password_hash: accountCredential.hash,
+          account_password_iterations: accountCredential.iterations,
+          admin_password_salt: isOwner ? adminCredential.salt : "",
+          admin_password_hash: isOwner ? adminCredential.hash : "",
+          admin_password_iterations: isOwner ? adminCredential.iterations : 0,
           created_at: now, updated_at: now
         };
         sql.exec(`INSERT INTO merdd_users
-          (id,google_sub,email,display_name,display_name_key,avatar_id,role,state,is_owner,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+          (id,google_sub,email,display_name,display_name_key,avatar_id,role,state,is_owner,
+           account_password_salt,account_password_hash,account_password_iterations,
+           admin_password_salt,admin_password_hash,admin_password_iterations,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           user.id,user.google_sub,user.email,user.display_name,user.display_name_key,user.avatar_id,
-          user.role,user.state,user.is_owner,user.created_at,user.updated_at);
+          user.role,user.state,user.is_owner,user.account_password_salt,user.account_password_hash,
+          user.account_password_iterations,user.admin_password_salt,user.admin_password_hash,
+          user.admin_password_iterations,user.created_at,user.updated_at);
         this.writeAudit(null, "ACCOUNT_REGISTERED", "USER", user.id, null, user);
         return jsonResponse({ ok: true, user: this.publicUser(user), existing: false }, 201);
       } catch (error) {
