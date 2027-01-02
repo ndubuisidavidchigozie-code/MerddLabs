@@ -55,10 +55,27 @@ The administrator's own uploaded profile image is center-cropped in the browser 
 - Configure the Worker variables/secrets and deploy the Worker before deploying the Pages frontend.
 - Keep production on the previous release until all gates pass.
 
-## Password credential work (in progress)
+## Password authentication implementation status
 
-Merdd account passwords and administrator passwords are separate credentials. Every account creates and confirms a Merdd account password for cross-device password sign-in. The initial owner administrator also creates and confirms a separate administrator password during owner-only bootstrap; student accounts do not receive administrator credentials. Google subject and verified email remain uniquely bound to one permanent Merdd account. Password sign-in must resolve that existing account and must never create a second account. Administrator password verification must issue a short-lived, separately scoped administrator-authentication session; ordinary account sessions must not authorize administrator endpoints.
+Implemented on this draft branch:
 
-`worker/password.js` now contains server-side PBKDF2-SHA256 credential primitives (310,000 iterations, unique 128-bit random salts, 256-bit derived keys, policy validation, and verification). The security test suite includes checks for unique salts, successful verification, wrong-password rejection, and invalid iteration rejection.
+- Every new registration requires a Merdd account password and confirmation.
+- The initial owner registration additionally requires a distinct administrator password and confirmation. The backend rejects matching account/admin passwords and rejects administrator credentials on student registrations.
+- Passwords are hashed server-side using PBKDF2-SHA256 with 310,000 iterations, unique 128-bit salts and 256-bit derived keys. Plaintext passwords are not stored.
+- Account password sign-in resolves an existing account by its verified Google email; it cannot create or rebind an account.
+- Account and administrator password attempts have separate IP-based throttling windows.
+- Administrator authentication issues a signed 10-minute step-up token. All public administrator endpoints require that token and re-check the user's current role/state.
+- Public account objects and registration audit records omit password hashes and salts.
+- The registration UI contains account password fields, owner-only administrator password fields, and an email/password sign-in form.
+- CI now syntax-checks the Worker modules and account client. The latest run passed 18 tests with 0 failures: https://github.com/ndubuisidavidchigozie-code/MerddLabs/actions/runs/53285801370
 
-**Not yet integrated:** database credential columns and migrations, registration/password sign-in routes, owner-only administrator-password enrollment, short-lived administrator step-up sessions, frontend forms, rate limiting for the new endpoints, and end-to-end/browser tests. Do not deploy or mark password authentication complete until these are implemented and tested. Password values must only be sent over HTTPS and must never appear in logs, audit records, or client-side persistent storage.
+Still outstanding before production:
+
+- Add a secure administrator-password enrollment flow for accounts promoted to administrator after initial setup.
+- Add password recovery/reset and safe credential-change flows.
+- Replace the browser-native administrator password prompt with a designed in-app dialog.
+- Apply the account patch to the actual v10 release archive and test the full registration/sign-in/admin flows in a browser.
+- Run Cloudflare Durable Object integration tests, including migrations, rate limits, duplicate Google identity, password sign-in and immediate role revocation.
+- Configure and verify Worker secrets/variables and the Pages Worker URL.
+- Do not merge or deploy until all outstanding gates pass. Production remains unchanged.
+
