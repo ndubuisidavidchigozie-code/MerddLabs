@@ -100,8 +100,11 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
             raise SystemExit("Retired question-based asset remains in Merdd 1.0: " + rel)
     for rel in ["index.html", "app.js", "modules/home.js", "modules/error-boundaries.js", "sw.js"]:
         source = (public / rel).read_text(encoding="utf-8").lower()
-        if any(term in source for term in ["merdd quest", "question archive", "question bank manager", "exam practice", 'data-view="quiz"']):
-            raise SystemExit("A retired question-based destination remains in " + rel)
+        terms = ["merdd quest", "question archive", "question bank manager", "exam practice", 'data-view="quiz"']
+        matches = [(line_no, line.strip()) for line_no, line in enumerate(source.splitlines(), 1)
+                   if any(term in line for term in terms)]
+        if matches:
+            raise SystemExit("A retired question-based destination remains in " + rel + ": " + repr(matches[:20]))
 
     config = (public / "config.js").read_text(encoding="utf-8")
     if 'syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"' not in config:
