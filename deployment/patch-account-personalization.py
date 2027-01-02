@@ -330,7 +330,7 @@ def remove_quest_surfaces():
     for source_path in list(root.rglob("*.js")) + list(root.rglob("*.html")):
         source = source_path.read_text(encoding="utf-8")
         cleaned = re.sub(
-            r'<button\\b[^>]*data-view=["\\'](?:quiz|practice|mistake-bank)["\\'][^>]*>.*?</button>',
+            r"<button\b[^>]*data-view=[\"'](?:quiz|practice|mistake-bank)[\"'][^>]*>.*?</button>",
             "",
             source,
             flags=re.S | re.I,
