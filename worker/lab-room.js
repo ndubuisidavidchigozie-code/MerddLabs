@@ -295,18 +295,19 @@ export class LabRoom extends DurableObject {
       try {
         const body = parseJsonBytes(await readBoundedBody(request, 8192));
         const identity = body && body.identity;
-        const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\\s+/g, " ") : "";
-        const avatarId = body && body.avatarId;
-        const allowedAvatars = new Set(["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"]);
+        const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
         if (!identity || typeof identity.googleSub !== "string" || typeof identity.email !== "string"
-          || identity.emailVerified !== true || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(identity.email)
-          || displayName.length < 2 || displayName.length > 32
-          || !/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'’-]*$/u.test(displayName)
-          || !allowedAvatars.has(avatarId)) throw new RoomError(400, "invalid_registration");
+          || identity.emailVerified !== true || !emailPattern.test(identity.email)) throw new RoomError(400, "invalid_registration");
         const email = identity.email.trim().toLowerCase();
         const sql = this.ctx.storage.sql;
         const existing = sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", identity.googleSub).toArray()[0];
         if (existing) return jsonResponse({ ok: true, user: this.publicUser(existing), existing: true }, 200);
+        const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\\s+/g, " ") : "";
+        const avatarId = body && body.avatarId;
+        const allowedAvatars = new Set(["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"]);
+        if (displayName.length < 2 || displayName.length > 32
+          || !/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'’-]*$/u.test(displayName)
+          || !allowedAvatars.has(avatarId)) throw new RoomError(400, "invalid_registration");
         const byEmail = sql.exec("SELECT id FROM merdd_users WHERE email = ? COLLATE NOCASE", email).toArray()[0];
         if (byEmail) throw new RoomError(409, "email_already_registered");
         const ownerEmail = typeof this.env.MERDD_OWNER_EMAIL === "string" ? this.env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
