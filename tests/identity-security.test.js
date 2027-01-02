@@ -91,3 +91,47 @@ test("password credential primitives enforce policy, unique salts, and PBKDF2 ve
     ...first, iterations: 1
   }), false);
 });
+
+test("account registration requires an account password and the initial owner requires a separate administrator password", () => {
+  assert.ok(room.includes("accountPasswordCredential"));
+  assert.ok(room.includes("account_password_hash"));
+  assert.ok(room.includes("administrator_password_required"));
+  assert.ok(room.includes("administrator_credentials_not_allowed"));
+  assert.ok(worker.includes("body.accountPasswordConfirm"));
+  assert.ok(worker.includes("body.adminPasswordConfirm"));
+  assert.ok(worker.includes("body.adminPassword === body.accountPassword"));
+});
+
+test("password sign-in is rate-limited and returns only a public user object", () => {
+  assert.ok(worker.includes('url.pathname === "/api/auth/password"'));
+  assert.ok(room.includes("/internal/identity/password-login"));
+  assert.ok(room.includes("MAX_ACCESS_ATTEMPTS"));
+  assert.ok(room.includes("password_attempts"));
+  assert.ok(room.includes("this.publicUser(row)"));
+  assert.ok(!room.includes("this.publicUser(row, true).accountPassword"));
+});
+
+test("administrator endpoints require a short-lived administrator step-up session", () => {
+  assert.ok(worker.includes("async function currentAdminUser"));
+  assert.ok(worker.includes("claims.admin !== true"));
+  assert.ok(worker.includes("administrator ? 10 * 60 : SESSION_TTL_SECONDS"));
+  assert.ok(worker.includes('url.pathname === "/api/admin/authenticate"'));
+  assert.ok(room.includes("/internal/identity/verify-admin-password"));
+  assert.ok(room.includes("await verifyAccountPassword(body.password"));
+  for (const route of ["/api/admin/avatar","/api/admin/block-email","/api/admin/blocked","/api/admin/users"]) {
+    const start = worker.indexOf('if (url.pathname === "' + route + '"');
+    assert.ok(start >= 0, "missing route " + route);
+    const end = worker.indexOf("\\n    if (url.pathname", start + 10);
+    const section = worker.slice(start, end < 0 ? worker.length : end);
+    assert.ok(section.includes("currentAdminUser"), "step-up missing for " + route);
+  }
+});
+
+test("password hashes are not exposed in public account objects or registration audit records", () => {
+  const publicUserStart = room.indexOf("  publicUser(row, includeAvatar = false) {");
+  const publicUserEnd = room.indexOf("\\n  writeAudit(", publicUserStart);
+  const publicUser = room.slice(publicUserStart, publicUserEnd);
+  assert.ok(publicUser.length > 0);
+  assert.ok(!publicUser.includes("password_hash"));
+  assert.ok(room.includes('this.writeAudit(null, "ACCOUNT_REGISTERED", "USER", user.id, null, this.publicUser(user))'));
+});
