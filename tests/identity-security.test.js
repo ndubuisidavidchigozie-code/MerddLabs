@@ -87,7 +87,7 @@ test("research ownership and paper authorship are bound to the verified Google a
   assert.equal(authorizeRecord(legacyUpdate, request("account-a", "STUDENT", "Ayo"), legacy).code,
     "record_owner_unverified");
 
-  const deniedDelete = {kind:"research", deleted:true, data:{}};
+  const deniedDelete = {kind:"research", deleted:true};
   assert.equal(authorizeRecord(deniedDelete, request("account-a", "STUDENT", "Ayo"), paper).code,
     "administrator_required");
   assert.deepEqual(authorizeRecord(deniedDelete, request("admin-a", "ADMINISTRATOR", "Admin"), paper), {ok:true});
@@ -301,4 +301,25 @@ test("the v10 release patcher installs the authenticated Worker modules and sets
   assert.ok(!releasePatcher.includes("MERDD_ADMIN_BOOTSTRAP_CODE ="));
   assert.ok(!releasePatcher.includes("MERDD_SESSION_SECRET ="));
   assert.ok(!releasePatcher.includes("MERDD_PUBLISH_CODE ="));
+});
+
+
+test("timed suspension is bounded, persisted, displayed and automatically expires", () => {
+  assert.ok(room.includes('ADD COLUMN suspended_until INTEGER NOT NULL DEFAULT 0'));
+  assert.ok(room.includes('durationHours < 1 || durationHours > 8760'));
+  assert.ok(room.includes('suspended_until=?, updated_at=?'));
+  assert.ok(room.includes('function restoreExpiredSuspension(sql, row)'));
+  assert.ok(room.includes('suspended_until=0'));
+  assert.ok(room.includes('suspendedUntil: Number(row.suspended_until || 0)'));
+  assert.ok(accountClient.includes('data-admin-suspend'));
+  assert.ok(accountClient.includes('how many hours?'));
+  assert.ok(accountClient.includes('Access will return automatically'));
+});
+
+test("administrator panel exposes permanent account ban and published-paper deletion controls", () => {
+  assert.ok(accountClient.includes('>Ban account</button>'));
+  assert.ok(accountClient.includes('data-admin-paper-delete'));
+  assert.ok(accountClient.includes("api('/api/records', {method:'POST'"));
+  assert.ok(recordPermissions.includes('Tombstones intentionally contain no data payload'));
+  assert.ok(room.includes('PAPER_DELETED'));
 });
