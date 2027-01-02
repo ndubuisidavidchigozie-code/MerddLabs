@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { hashAccountPassword, validateAccountPassword, verifyAccountPassword } from "./password.js";
+import { authorizeRecord } from "./record-permissions.js";
 
 const MAX_RECORD_BYTES = 128 * 1024;
 const MAX_REQUEST_BYTES = MAX_RECORD_BYTES + 1024;
@@ -190,11 +191,9 @@ function validateRecordObject(record) {
 function parseAndValidateRecord(bytes) {
   return validateRecordObject(parseJsonBytes(bytes));
 }
-function assertRecordPermission(record, request) {
-  if (record.deleted !== true) return;
-  const actorId = request.headers.get("X-Merdd-User-Id") || "";
-  const actorRole = request.headers.get("X-Merdd-User-Role") || "";
-  if (!actorId || actorRole !== "ADMINISTRATOR") throw new RoomError(403, "administrator_required");
+function assertRecordPermission(record, request, existingRecord) {
+  const result = authorizeRecord(record, request, existingRecord);
+  if (!result.ok) throw new RoomError(result.status, result.code);
 }
 
 function acceptedMessage(record, revision, updatedAt) {
@@ -346,14 +345,17 @@ export class LabRoom extends DurableObject {
 
     try {
       const bytes = await readBoundedBody(request);
-      const { record, serialized, baseRevision } = parseAndValidateRecord(bytes);
-      assertRecordPermission(record, request);
-      const previousRow = record.deleted === true
-        ? this.ctx.storage.sql.exec("SELECT json FROM records WHERE kind=? AND id=?", record.kind, record.id).toArray()[0]
-        : null;
+      const { record, baseRevision } = parseAndValidateRecord(bytes);
+      const previousRow = this.ctx.storage.sql.exec(
+        "SELECT json, revision, updated_at FROM records WHERE kind=? AND id=?",
+        record.kind,
+        record.id,
+      ).toArray()[0];
       const previousRecord = previousRow ? JSON.parse(previousRow.json) : null;
+      assertRecordPermission(record, request, previousRecord);
+      const serialized = JSON.stringify(record);
       this.consumeWriteBudget(safeClientHash(request), 1);
-      const { accepted, changed } = this.storeRecord(record, serialized, baseRevision);
+      const { accepted, changed } = this.storeRecord(record, serialized, baseRevision, previousRow);
       if (changed) {
         if (record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", record.id, previousRecord, record);
         this.broadcast(accepted);
@@ -792,13 +794,13 @@ export class LabRoom extends DurableObject {
 
   // Writes one validated record only when the caller's base revision matches the current row.
   // Identical retries are safe no-ops even if their acknowledgement was lost.
-  storeRecord(record, serialized, baseRevision = record.baseRevision) {
+  storeRecord(record, serialized, baseRevision = record.baseRevision, existingOverride) {
     const sql = this.ctx.storage.sql;
-    const existing = sql.exec(
+    const existing = existingOverride === undefined ? sql.exec(
       "SELECT json, revision, updated_at FROM records WHERE kind = ? AND id = ?",
       record.kind,
       record.id,
-    ).toArray()[0];
+    ).toArray()[0] : existingOverride;
     if (record.kind === IMMUTABLE_KIND) {
       if (existing) {
         if (existing.json === serialized) {
@@ -873,12 +875,15 @@ export class LabRoom extends DurableObject {
             return;
           }
           try {
-            assertRecordPermission(entry.record, request);
-            const previousRow = entry.record.deleted === true
-              ? this.ctx.storage.sql.exec("SELECT json FROM records WHERE kind=? AND id=?", entry.record.kind, entry.record.id).toArray()[0]
-              : null;
+            const previousRow = this.ctx.storage.sql.exec(
+              "SELECT json, revision, updated_at FROM records WHERE kind=? AND id=?",
+              entry.record.kind,
+              entry.record.id,
+            ).toArray()[0];
             const previousRecord = previousRow ? JSON.parse(previousRow.json) : null;
-            const { accepted, changed } = this.storeRecord(entry.record, entry.serialized, entry.baseRevision);
+            assertRecordPermission(entry.record, request, previousRecord);
+            const serialized = JSON.stringify(entry.record);
+            const { accepted, changed } = this.storeRecord(entry.record, serialized, entry.baseRevision, previousRow);
             results[index] = { ok: true, ...accepted };
             if (changed) {
               if (entry.record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", entry.record.id, previousRecord, entry.record);
