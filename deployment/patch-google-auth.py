@@ -55,14 +55,14 @@ with Image.open(reference_sheet) as source:
 config = public / "config.js"
 config_text = config.read_text(encoding="utf-8")
 config_text, client_id_count = re.subn(
-    r'(?m)(googleClientId\\s*:\\s*)["\\'][^"\\']*["\\']',
+    r"""(?m)(googleClientId\s*:\s*)["'][^"']*["']""",
     lambda match: match.group(1) + '"' + google_client_id + '"',
     config_text,
 )
 if client_id_count == 0:
     config_text, insert_count = re.subn(
-        r'(?m)(appName\\s*:\\s*["\\']merdd labs["\\'])',
-        lambda match: match.group(1) + ',\\n  googleClientId: "' + google_client_id + '"',
+        r"""(?m)(appName\s*:\s*["']merdd labs["'])""",
+        lambda match: match.group(1) + ',\n  googleClientId: "' + google_client_id + '"',
         config_text,
         count=1,
     )
