@@ -239,7 +239,16 @@ function makeOriginHeaders(request, env) {
   return headers;
 }
 
-export class LabRoom extends DurableObject {
+export function restoreExpiredSuspension(sql, row) {
+  if (!row || row.state !== "SUSPENDED") return row;
+  const until = Number(row.suspended_until || 0);
+  if (!until || until > Date.now()) return row;
+  const now = Date.now();
+  sql.exec("UPDATE merdd_users SET state='ACTIVE', suspended_until=0, updated_at=? WHERE id=? AND state='SUSPENDED' AND suspended_until<=?", now, row.id, now);
+  return sql.exec("SELECT * FROM merdd_users WHERE id=?", row.id).toArray()[0] || row;
+}
+
+class LabRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.env = env;
@@ -308,6 +317,7 @@ export class LabRoom extends DurableObject {
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_banned_sub ON merdd_banned_identities(google_sub)");
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN avatar_data TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 1"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN suspended_until INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
@@ -632,7 +642,8 @@ export class LabRoom extends DurableObject {
     }
     if (url.pathname === "/internal/identity/by-sub" && request.method === "GET") {
       const sub = url.searchParams.get("sub") || "";
-      const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", sub).toArray()[0];
+      let row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", sub).toArray()[0];
+      row = restoreExpiredSuspension(this.ctx.storage.sql, row);
       if (!row) {
         const blocked = this.ctx.storage.sql.exec("SELECT email FROM merdd_banned_identities WHERE google_sub = ?", sub).toArray()[0];
         return blocked ? jsonResponse({ error: "account_banned" }, 403) : jsonResponse({ error: "account_not_found" }, 404);
@@ -643,7 +654,8 @@ export class LabRoom extends DurableObject {
 
     if (url.pathname === "/internal/identity/by-id" && request.method === "GET") {
       const id = url.searchParams.get("id") || "";
-      const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", id).toArray()[0];
+      let row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", id).toArray()[0];
+      row = restoreExpiredSuspension(this.ctx.storage.sql, row);
       return row ? jsonResponse({ user: this.publicUser(row, true) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
     }
 
@@ -673,9 +685,14 @@ export class LabRoom extends DurableObject {
           }
           this.ctx.storage.sql.exec("UPDATE merdd_users SET role='STUDENT', updated_at=? WHERE id=?", now, target.id);
         } else if (action === "SUSPEND_ACCOUNT") {
-          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='SUSPENDED', updated_at=? WHERE id=?", now, target.id);
+          const durationHours = Number(body.durationHours);
+          if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 8760) {
+            throw new RoomError(400, "invalid_suspension_duration");
+          }
+          const suspendedUntil = now + durationHours * 60 * 60 * 1000;
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='SUSPENDED', suspended_until=?, updated_at=? WHERE id=?", suspendedUntil, now, target.id);
         } else if (action === "RESTORE_ACCOUNT") {
-          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='ACTIVE', updated_at=? WHERE id=?", now, target.id);
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='ACTIVE', suspended_until=0, updated_at=? WHERE id=?", now, target.id);
         } else if (action === "CHANGE_AVATAR") {
           const ids = ["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"];
           if (!ids.includes(body.avatarId)) throw new RoomError(400, "invalid_avatar");
@@ -779,6 +796,7 @@ export class LabRoom extends DurableObject {
       id: row.id, email: row.email, displayName: row.display_name, avatarId: row.avatar_id,
       avatarData: includeAvatar ? (row.avatar_data || "") : "",
       role: row.role, state: row.state, isOwner: !!row.is_owner,
+      suspendedUntil: Number(row.suspended_until || 0),
       credentialVersion: Number(row.credential_version || 1),
       createdAt: Number(row.created_at), updatedAt: Number(row.updated_at)
     };
