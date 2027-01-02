@@ -8,6 +8,7 @@ on:
       - 'tests/research-backend.test.js'
       - 'deployment/patch-research-reader-pdf-fix.py'
       - 'deployment/patch-emry-calculator-viewport.py'
+      - 'deployment/patch-tools-calculator-flow.py'
       - 'deployment/validate-research-reader-pdf.js'
       - 'Merdd-Labs-v10-release-candidate.zip'
       - '.github/workflows/validate-research-backend.yml'
@@ -28,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Apply and validate Research workspace fixes
+      - name: Apply and validate Research and Tools workspace fixes
         run: |
           set -eu
           rm -rf /tmp/merdd-release
@@ -51,7 +52,14 @@ jobs:
           node --check "$PUBLIC_DIR/modules/research-pdf.js"
           node deployment/validate-research-reader-pdf.js "$PUBLIC_DIR"
           python3 deployment/patch-emry-calculator-viewport.py "$PUBLIC_DIR"
+          python3 deployment/patch-tools-calculator-flow.py "$PUBLIC_DIR"
+          node --check "$PUBLIC_DIR/modules/tools.js"
           node --check "$PUBLIC_DIR/modules/research-finder.js"
+          grep -q "M.toolsTab = 'dashboard'" "$PUBLIC_DIR/modules/tools.js"
+          grep -q "actions\['open-calculator'\]" "$PUBLIC_DIR/modules/tools.js"
+          grep -q "calc-row calc-six" "$PUBLIC_DIR/modules/tools.js"
+          grep -q "Anatomy Lab" "$PUBLIC_DIR/modules/tools.js"
+          ! grep -q "animation-duration\|transition-duration" "$PUBLIC_DIR/calculator.css" | tail -n 1
       - name: Check Worker JavaScript syntax
         run: |
           node --check worker/index.js
