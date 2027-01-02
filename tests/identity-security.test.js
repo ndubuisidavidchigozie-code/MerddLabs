@@ -73,3 +73,21 @@ test("display names are globally unique after Unicode, whitespace and case norma
   assert.ok(room.includes('WHERE display_name_key=? AND id<>?'));
   assert.ok(room.includes('display_name_taken" }, 409'));
 });
+
+import { hashAccountPassword, verifyAccountPassword, validateAccountPassword } from "../worker/password.js";
+
+test("password credential primitives enforce policy, unique salts, and PBKDF2 verification", async () => {
+  assert.equal(validateAccountPassword("short"), false);
+  assert.equal(validateAccountPassword("correct horse battery staple"), true);
+  const first = await hashAccountPassword("correct horse battery staple");
+  const second = await hashAccountPassword("correct horse battery staple");
+  assert.equal(first.algorithm, "PBKDF2-SHA256");
+  assert.equal(first.iterations, 310000);
+  assert.notEqual(first.salt, second.salt);
+  assert.notEqual(first.hash, second.hash);
+  assert.equal(await verifyAccountPassword("correct horse battery staple", first), true);
+  assert.equal(await verifyAccountPassword("incorrect horse battery staple", first), false);
+  assert.equal(await verifyAccountPassword("correct horse battery staple", {
+    ...first, iterations: 1
+  }), false);
+});
