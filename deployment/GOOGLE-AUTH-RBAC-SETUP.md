@@ -34,7 +34,7 @@ The patch installs the Google account onboarding module, copies the supplied 20-
 
 ## Administrator account controls
 
-After the account client is installed, an active administrator sees an **Admin** control in the workspace header. The Administration panel provides the registered-account list, account status/role controls, student avatar selection, blocked-identity list, and audit history.
+After the account client is installed, an active administrator sees an **Admin** control in the workspace header. The Administration panel provides the registered-account list, account status/role controls, student avatar selection, a form to block a Google email before registration, the blocked-identity list, and recent audit history.
 
 **Delete + permanently ban** records the verified Google email and Google subject in the Durable Object ban table, writes an audit event, and deletes the user row atomically. Subsequent sign-in/registration attempts for that email or Google subject are rejected. The owner account is protected, and the last active administrator cannot be deleted.
 
