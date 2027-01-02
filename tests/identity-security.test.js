@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const worker = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
 const room = readFileSync(new URL("../worker/lab-room.js", import.meta.url), "utf8");
 const accountClient = readFileSync(new URL("../deployment/google-auth-account.js", import.meta.url), "utf8");
+const releasePatcher = readFileSync(new URL("../deployment/patch-google-auth.py", import.meta.url), "utf8");
 
 test("Google authentication verifies identity before issuing a user-bound session", () => {
   assert.ok(worker.includes("verifyGoogleIdToken(body.idToken, env, body.nonce)"));
@@ -213,4 +214,17 @@ test("password reset performs PBKDF2 only after consuming a valid challenge and 
   assert.ok(resetRoute.indexOf("UPDATE recovery_challenges SET consumed_at") < resetRoute.indexOf("hashAccountPassword(body.newPassword)"));
   assert.ok(resetRoute.indexOf("google_sub !== body.identity.googleSub") < resetRoute.indexOf("hashAccountPassword(body.newPassword)"));
   assert.ok(!worker.includes("hashAccountPassword(body.newPassword)"));
+});
+
+
+test("the v10 release patcher installs the authenticated Worker modules and sets public endpoints without embedding secrets", () => {
+  for (const source of ["index.js", "lab-room.js", "identity.js", "password.js"]) {
+    assert.ok(releasePatcher.includes('("' + source + '",'));
+  }
+  assert.ok(releasePatcher.includes('syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"'));
+  assert.ok(releasePatcher.includes('MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"'));
+  assert.ok(releasePatcher.includes('MERDD_OWNER_EMAIL = "david35ij@gmail.com"'));
+  assert.ok(!releasePatcher.includes("MERDD_ADMIN_BOOTSTRAP_CODE ="));
+  assert.ok(!releasePatcher.includes("MERDD_SESSION_SECRET ="));
+  assert.ok(!releasePatcher.includes("MERDD_PUBLISH_CODE ="));
 });
