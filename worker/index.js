@@ -365,7 +365,7 @@ export default {
       try {
         const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 2048)));
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return jsonResponse({ error: "invalid_request" }, 400, decision.allowOrigin);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return jsonResponse({ error: "invalid_request" }, 400, decision.allowOrigin);
         const nonce = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(nonce));
         const nonceHash = base64UrlEncode(new Uint8Array(digest));
