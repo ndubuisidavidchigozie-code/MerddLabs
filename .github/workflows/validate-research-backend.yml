@@ -1,0 +1,29 @@
+name: Validate Research backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - 'tests/research-backend.test.js'
+      - '.github/workflows/validate-research-backend.yml'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker JavaScript syntax
+        run: |
+          node --check worker/index.js
+          node --check worker/lab-room.js
+      - name: Validate Research-only scope and database schema
+        run: node --test tests/research-backend.test.js
