@@ -1,5 +1,4 @@
 from pathlib import Path
-import shutil
 import sys
 
 if len(sys.argv) != 2:
@@ -21,29 +20,28 @@ if not reference_sheet.is_file():
 avatar_dir = public / "avatars"
 avatar_dir.mkdir(exist_ok=True)
 
-# Build a square-cell SVG sprite without resampling or distorting the supplied artwork.
-# Each source tile is 384x307; the SVG preserves its aspect ratio and pads it vertically.
-import base64
-encoded_sheet = base64.b64encode(reference_sheet.read_bytes()).decode("ascii")
-cells = []
-for row in range(5):
-    for col in range(4):
-        x = col * 384
-        y = row * 384
-        source_x = -col * 384
-        source_y = -row * 307
-        cells.append(
-            f'<svg x="{x}" y="{y}" width="384" height="384" viewBox="0 0 384 307" '
-            f'preserveAspectRatio="xMidYMid meet" overflow="hidden">'
-            f'<image href="data:image/webp;base64,{encoded_sheet}" x="{source_x}" y="{source_y}" '
-            f'width="1536" height="1536" preserveAspectRatio="none"/></svg>'
-        )
-sprite = (
-    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-    'width="1536" height="1920" viewBox="0 0 1536 1920">'
-    + "".join(cells) + '</svg>'
-)
-(avatar_dir / "avatar-symbol-sheet.svg").write_text(sprite, encoding="utf-8")
+# Build a square-cell WebP sprite. Pillow preserves the original artwork proportions
+# while centering each source tile in a 384x384 navy cell.
+try:
+    from PIL import Image, ImageOps
+except ImportError as error:
+    raise SystemExit("Pillow is required to prepare the avatar sprite. Install it with: python -m pip install Pillow") from error
+
+with Image.open(reference_sheet) as source:
+    source = source.convert("RGBA")
+    if source.size != (1536, 1536):
+        raise SystemExit(f"Unexpected avatar sheet dimensions: {source.size}")
+    column_bounds = [(0, 385), (388, 767), (771, 1148), (1152, 1536)]
+    row_bounds = [(0, 326), (328, 632), (635, 937), (940, 1235), (1238, 1536)]
+    sprite = Image.new("RGBA", (1536, 1920), (10, 14, 23, 255))
+    for row, (top, bottom) in enumerate(row_bounds):
+        for col, (left, right) in enumerate(column_bounds):
+            tile = source.crop((left, top, right, bottom))
+            tile = ImageOps.contain(tile, (384, 384), method=Image.Resampling.LANCZOS)
+            cell = Image.new("RGBA", (384, 384), (10, 14, 23, 255))
+            cell.alpha_composite(tile, ((384 - tile.width) // 2, (384 - tile.height) // 2))
+            sprite.alpha_composite(cell, (col * 384, row * 384))
+    sprite.convert("RGB").save(avatar_dir / "avatar-symbol-sheet.webp", "WEBP", quality=92, method=6)
 
 # Add the public Google OAuth client ID. This is intentionally not a client secret.
 config = public / "config.js"
