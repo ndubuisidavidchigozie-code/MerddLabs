@@ -237,7 +237,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/auth/password", "/api/admin/authenticate", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/auth/password", "/api/admin/authenticate", "/api/admin/enroll-password", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -375,6 +375,32 @@ export default {
       } catch (error) {
         if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/admin/enroll-password") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      const user = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+      if (!user || user.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403, decision.allowOrigin);
+      try {
+        const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 4096)));
+        if (!validateAccountPassword(body.accountPassword) || !validateAccountPassword(body.adminPassword) || body.accountPassword === body.adminPassword) {
+          return jsonResponse({ error: "invalid_administrator_password" }, 400, decision.allowOrigin);
+        }
+        const credential = await hashAccountPassword(body.adminPassword);
+        const ipHash = await hashClientIp(request, env);
+        const response = await roomRequest(env, "/internal/identity/enroll-admin-password", {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
+          body: JSON.stringify({ userId: user.id, accountPassword: body.accountPassword, adminPasswordCredential: credential })
+        });
+        const result = await response.json();
+        if (!response.ok) return jsonResponse({ error: result.error || "administrator_password_enrollment_failed" }, response.status, decision.allowOrigin,
+          response.headers.get("Retry-After") ? { "Retry-After": response.headers.get("Retry-After") } : {});
+        return jsonResponse({ ok: true }, 200, decision.allowOrigin);
+      } catch (error) {
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "administrator_password_enrollment_failed" }, 503, decision.allowOrigin);
       }
     }
 
