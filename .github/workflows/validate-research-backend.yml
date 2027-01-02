@@ -38,6 +38,14 @@ jobs:
                   for pattern in [r'research-open',r'research-download-pdf',r'research-close-reader',r'research-read',r'research-pdf',r'exportPdf',r'printResearch']:
                       for m in list(re.finditer(pattern,s,re.I))[:4]:
                           print(s[max(0,m.start()-700):min(len(s),m.end()+1100)].replace('\\n',' ')[:2000])
+          for name in names:
+              if name.endswith('/modules/research-pdf.js'):
+                  print('\\n===== FULL research-pdf.js =====\\n'+z.read(name).decode('utf-8','replace'))
+              if name.endswith('/modules/research.js'):
+                  s=z.read(name).decode('utf-8','replace')
+                  for pattern in [r"actions\\[['\\"]research-open['\\"]\\]",r"actions\\[['\\"]research-download-pdf['\\"]\\]",r"function renderReader",r"function addPdfActions"]:
+                      m=re.search(pattern,s,re.I)
+                      if m: print('\\n===== '+pattern+' =====\\n'+s[m.start():m.start()+7000])
           PY
       - name: Check Worker JavaScript syntax
         run: |
