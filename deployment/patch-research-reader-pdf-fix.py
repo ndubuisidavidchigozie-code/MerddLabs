@@ -10,12 +10,21 @@ pdf = pdf_path.read_text(encoding="utf-8")
 
 # Open the reader immediately. Loading the rich document and version history must
 # not be prerequisites for displaying the reader shell.
-start_marker = "actions['research-open'] = async function (target) {"
-end_marker = "  function docMarkup(doc) {"
-start = research.find(start_marker)
-end = research.find(end_marker, start + len(start_marker))
-if start < 0 or end < 0:
-    raise SystemExit("Could not locate the Research open action and reader renderer.")
+import re
+open_match = re.search(r"actions\\[['\\"]research-open['\\"]\\]\\s*=\\s*(?:async\\s+)?function\\s*\\(\\s*target\\s*\\)\\s*\\{", research)
+if not open_match:
+    raise SystemExit("Could not locate the Research open action.")
+start = open_match.start()
+end_candidates = [
+    research.find("\\n  function ", open_match.end()),
+    research.find("\\n  actions[", open_match.end()),
+    research.find("\\n  M.afterRender", open_match.end()),
+    research.find("\\n}());", open_match.end()),
+]
+end_candidates = [value for value in end_candidates if value >= 0]
+end = min(end_candidates) if end_candidates else -1
+if end < 0:
+    raise SystemExit("Could not locate the end of the Research open action.")
 
 open_action = r'''actions['research-open'] = async function (target) {
     PUB.normalizeLegacyPublished();
