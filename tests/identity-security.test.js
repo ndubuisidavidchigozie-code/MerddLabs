@@ -6,7 +6,7 @@ const worker = readFileSync(new URL("../worker/index.js", import.meta.url), "utf
 const room = readFileSync(new URL("../worker/lab-room.js", import.meta.url), "utf8");
 
 test("Google authentication verifies identity before issuing a user-bound session", () => {
-  assert.match(worker, /verifyGoogleIdToken\(body\.idToken, env\)/);
+  assert.match(worker, /verifyGoogleIdToken\\(body\\.idToken, env, body\\.nonce\\)/);
   assert.match(worker, /issueSessionToken\(env, registered\.user\)/);
   assert.match(worker, /sub: user\.id/);
 });
@@ -26,7 +26,7 @@ test("administrator operations are role-gated in both Worker and Durable Object"
 });
 
 test("the owner account cannot be demoted or suspended and the last active administrator is protected", () => {
-  assert.match(room, /target\.is_owner && \["REVOKE_ADMIN","SUSPEND_ACCOUNT"\]/);
+  assert.match(room, /target\\.is_owner && \\["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"\\]/);
   assert.match(room, /last_active_administrator/);
 });
 
@@ -46,10 +46,10 @@ test("deleted accounts are permanently blocked by verified Google email and subj
 });
 
 test("administrator profile uploads are restricted to validated WebP data and stored as circular avatar data", () => {
-  assert.match(room, /internal\\/identity\\/avatar/);
-  assert.match(room, /data:image\\\\\/webp;base64/);
+  assert.ok(room.includes("/internal/identity/avatar"));
+  assert.ok(room.includes("data:image\\\\/webp;base64"));
   assert.match(room, /avatar_data/);
-  assert.match(worker, /api\\/admin\\/avatar/);
+  assert.ok(worker.includes("/api/admin/avatar"));
 });
 
 test("account and audit data persist in the Durable Object SQLite store", () => {
