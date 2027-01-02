@@ -282,6 +282,7 @@ export class LabRoom extends DurableObject {
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery_challenges (nonce_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER)");
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_recovery_challenges_expiry ON recovery_challenges(expires_at)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS admin_password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
   }
@@ -406,6 +407,16 @@ export class LabRoom extends DurableObject {
           || !/^[A-Za-z0-9_-]{40,64}$/.test(body.nonceHash)) throw new RoomError(400, "invalid_request");
         const now = Date.now();
         this.ctx.storage.sql.exec("DELETE FROM recovery_challenges WHERE expires_at < ? OR consumed_at IS NOT NULL", now);
+        this.ctx.storage.sql.exec("DELETE FROM recovery_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM recovery_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
+        const attempts = sameWindow ? Number(prior.attempts) : 0;
+        if (attempts >= MAX_ACCESS_ATTEMPTS) {
+          const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(prior.window_started_at))) / 1000));
+          return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+        }
+        this.ctx.storage.sql.exec("INSERT INTO recovery_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts",
+          clientHash, sameWindow ? Number(prior.window_started_at) : now, attempts + 1);
         const row = this.ctx.storage.sql.exec("SELECT id,email FROM merdd_users WHERE email=? COLLATE NOCASE AND state='ACTIVE'", body.email.trim().toLowerCase()).toArray()[0];
         // Do not disclose whether the email exists. Unknown identities receive a harmless, unusable challenge.
         if (row) {
@@ -441,6 +452,12 @@ export class LabRoom extends DurableObject {
           || user.email.toLowerCase() !== challenge.email.toLowerCase() || user.google_sub !== body.identity.googleSub) {
           throw new RoomError(401, "google_identity_mismatch");
         }
+        // Consume the challenge before checking any password. Failed attempts cannot reuse it.
+        const consumed = this.ctx.storage.sql.exec(
+          "UPDATE recovery_challenges SET consumed_at=? WHERE nonce_hash=? AND consumed_at IS NULL AND expires_at>?",
+          now, body.nonceHash, now
+        );
+        if (consumed.rowsWritten !== 1) throw new RoomError(409, "recovery_challenge_already_used");
         if (body.credentialType === "ADMINISTRATOR") {
           if (user.role !== "ADMINISTRATOR") throw new RoomError(403, "administrator_required");
           const currentValid = await verifyAccountPassword(body.currentAccountPassword, {
@@ -452,13 +469,13 @@ export class LabRoom extends DurableObject {
             salt: user.account_password_salt, hash: user.account_password_hash,
             iterations: user.account_password_iterations, algorithm: "PBKDF2-SHA256"
           })) throw new RoomError(400, "administrator_password_must_differ");
+        } else if (user.admin_password_hash && await verifyAccountPassword(body.newPassword, {
+          salt: user.admin_password_salt, hash: user.admin_password_hash,
+          iterations: user.admin_password_iterations, algorithm: "PBKDF2-SHA256"
+        })) {
+          throw new RoomError(400, "account_password_must_differ");
         }
         this.ctx.storage.transactionSync(() => {
-          const consumed = this.ctx.storage.sql.exec(
-            "UPDATE recovery_challenges SET consumed_at=? WHERE nonce_hash=? AND consumed_at IS NULL AND expires_at>?",
-            now, body.nonceHash, now
-          );
-          if (consumed.rowsWritten !== 1) throw new RoomError(409, "recovery_challenge_already_used");
           if (body.credentialType === "ACCOUNT") {
             this.ctx.storage.sql.exec("UPDATE merdd_users SET account_password_salt=?,account_password_hash=?,account_password_iterations=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
               supplied.salt, supplied.hash, supplied.iterations, now, user.id);
