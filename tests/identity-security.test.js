@@ -164,3 +164,9 @@ test("administrator password enrollment uses a masked in-app form rather than br
   assert.ok(worker.includes('url.pathname === "/api/admin/enroll-password"'));
   assert.ok(room.includes("ADMIN_PASSWORD_ENROLLED"));
 });
+
+test("expired administrator step-up tokens trigger reauthentication instead of falling back to a student-capable session", () => {
+  assert.ok(accountClient.includes("Date.now() >= adminTokenExpiresAt"));
+  assert.ok(accountClient.includes("showAdminAuthenticationDialog()"));
+  assert.ok(accountClient.includes("administrator_reauthentication_required"));
+});
