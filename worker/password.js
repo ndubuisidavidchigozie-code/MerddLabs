@@ -42,15 +42,37 @@ async function derive(password, salt, iterations) {
 }
 
 export async function hashAccountPassword(password) {
-  if (!validateAccountPassword(password)) throw new TypeError("invalid_password");
-  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-  const hash = await derive(password, salt, PASSWORD_ITERATIONS);
-  return {
-    salt: encodeBase64Url(salt),
-    hash: encodeBase64Url(hash),
-    iterations: PASSWORD_ITERATIONS,
-    algorithm: "PBKDF2-SHA256"
-  };
+  if (!validateAccountPassword(password)) {
+    const error = new TypeError("invalid_password");
+    error.authDiagnostic = "password_validation";
+    throw error;
+  }
+  let stage = "secure_random_salt";
+  try {
+    const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+    stage = "pbkdf2_key_import";
+    const material = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
+    );
+    stage = "pbkdf2_sha256_derive";
+    const hash = new Uint8Array(await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS },
+      material,
+      HASH_BYTES * 8
+    ));
+    stage = "credential_encoding";
+    return {
+      salt: encodeBase64Url(salt),
+      hash: encodeBase64Url(hash),
+      iterations: PASSWORD_ITERATIONS,
+      algorithm: "PBKDF2-SHA256"
+    };
+  } catch (cause) {
+    const error = new Error("password_hash_operation_failed");
+    error.name = cause && cause.name ? cause.name : "PasswordHashError";
+    error.authDiagnostic = stage;
+    throw error;
+  }
 }
 
 export async function verifyAccountPassword(password, credential) {
