@@ -49,7 +49,7 @@ s = s[:start] + replacement + s[end:]
 s = s.replace("M.toolsTab = 'calc';", "M.toolsTab = 'dashboard';", 1)
 s = s.replace("actions['tools-tab']=function(target){M.toolsTab=target.getAttribute('data-tab')||'calc';M.navigate('tools');};", "actions['tools-tab']=function(target){M.toolsTab=target.getAttribute('data-tab')||'dashboard';M.navigate('tools');};\n  actions['open-calculator']=function(){M.toolsTab='calc';M.navigate('tools');};\n  actions['tools-home']=function(){M.toolsTab='dashboard';M.navigate('tools');};", 1)
 
-// Fail the build rather than silently shipping a broken calculator route or mixing dashboard content into it.
+# Fail the build rather than silently shipping a broken calculator route or mixing dashboard content into it.
 calc_start = replacement.index("if(tab==='calc'){")
 calc_end = replacement.index("    var tabs=", calc_start)
 calc_markup = replacement[calc_start:calc_end]
