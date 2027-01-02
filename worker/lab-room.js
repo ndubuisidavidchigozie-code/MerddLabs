@@ -475,6 +475,7 @@ export class LabRoom extends DurableObject {
           return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
         }
         const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
+        if (row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !row.admin_password_hash) return jsonResponse({ error: "administrator_password_not_set" }, 409);
         const valid = !!row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !!row.admin_password_hash
           && await verifyAccountPassword(body.password, { salt: row.admin_password_salt, hash: row.admin_password_hash, iterations: row.admin_password_iterations, algorithm: "PBKDF2-SHA256" });
         this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
