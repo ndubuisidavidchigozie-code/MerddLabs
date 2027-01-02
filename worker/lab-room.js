@@ -373,6 +373,7 @@ export class LabRoom extends DurableObject {
         const blocked = this.ctx.storage.sql.exec("SELECT email FROM merdd_banned_identities WHERE google_sub = ?", sub).toArray()[0];
         return blocked ? jsonResponse({ error: "account_banned" }, 403) : jsonResponse({ error: "account_not_found" }, 404);
       }
+      if (row.state !== "ACTIVE") return jsonResponse({ error: "account_suspended" }, 403);
       return jsonResponse({ user: this.publicUser(row, true) }, 200);
     }
 
