@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import re
 import sys
+import subprocess
 
 if len(sys.argv) != 2:
     raise SystemExit("usage: patch-google-auth.py <public-directory>")
@@ -223,16 +224,9 @@ if not setup_guide.is_file():
     setup_guide.read_text(encoding="utf-8"), encoding="utf-8"
 )
 
-print("Google account onboarding, account-bound local profiles, avatar sheet, Worker modules, and deployment guide installed.")
+personalization_patcher = repo_root / "deployment" / "patch-account-personalization.py"
+if not personalization_patcher.is_file():
+    raise SystemExit(f"Account-personalization patcher is missing: {personalization_patcher}")
+subprocess.run([sys.executable, str(personalization_patcher), str(public)], cwd=repo_root, check=True)
 
-# Temporary staging-only inspection of the legal UI source; removed after the targeted patch.
-for target in (public / "modules" / "legal.js", public / "modules" / "home.js"):
-    if target.is_file():
-        lines = target.read_text(encoding="utf-8").splitlines()
-        print("LEGAL_SOURCE_FILE", target.name, "LINES", len(lines))
-        for number, line in enumerate(lines, 1):
-            if re.search(r"draft|awaiting approval|privacy policy|legal notice|terms of use|copyright|usage notice", line, re.I):
-                start, end = max(1, number - 2), min(len(lines), number + 3)
-                print("LEGAL_SOURCE_MATCH", target.name, number)
-                for index in range(start, end + 1):
-                    print(f"{index}: {lines[index - 1]}")
+print("Google authentication, account-bound storage, personalized authorship, and account UI installed.")
