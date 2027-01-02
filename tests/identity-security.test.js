@@ -202,5 +202,6 @@ test("recovery challenge creation is IP-rate-limited and every reset attempt con
   assert.ok(room.includes("administrator_password_must_differ"));
   assert.ok(accountClient.includes("Forgot a Merdd password?"));
   assert.ok(accountClient.includes("recovery-google-slot"));
-  assert.ok(accountClient.includes("sessionsRevoked"));
+  assert.ok(accountClient.includes("All existing sessions were revoked"));
+  assert.ok(worker.includes("newPassword: body.newPassword"));
 });
