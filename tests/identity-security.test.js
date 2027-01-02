@@ -29,6 +29,16 @@ test("administrator operations are role-gated in both Worker and Durable Object"
   }
 });
 
+test("timed suspension validates a bounded duration and restores access after expiry", () => {
+  assert.ok(room.includes('ADD COLUMN suspended_until INTEGER NOT NULL DEFAULT 0'));
+  assert.ok(room.includes('const durationHours = Number(body.durationHours)'));
+  assert.ok(room.includes('durationHours < 1 || durationHours > 8760'));
+  assert.ok(room.includes('suspended_until=?, updated_at=?'));
+  assert.ok(room.includes('function restoreExpiredSuspension(sql, row)'));
+  assert.ok(room.includes('state=\'ACTIVE\', suspended_until=0'));
+  assert.ok(room.includes('row = restoreExpiredSuspension(this.ctx.storage.sql, row)'));
+});
+
 test("the owner account cannot be demoted or deleted and the last active administrator is protected", () => {
   assert.ok(room.includes('target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"]'));
   assert.ok(room.includes("last_active_administrator"));
