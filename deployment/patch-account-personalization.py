@@ -356,6 +356,90 @@ def remove_quest_surfaces():
             path.unlink()
 
 def patch_copy():
+    home = read("modules/home.js")
+    home, greeting_count = re.subn(
+        r"(?ms)^  function greetingVariants\(period, name, weekday\) \{.*?^  function hashPick",
+        """  function greetingVariants(period, name) {
+    if (period === 'morning') return ['Good morning, ' + name + '.', 'Morning, ' + name + '.', 'Welcome back, ' + name + '.'];
+    if (period === 'afternoon') return ['Good afternoon, ' + name + '.', 'Welcome back, ' + name + '.', 'Good to have you back, ' + name + '.'];
+    if (period === 'evening') return ['Good evening, ' + name + '.', 'Welcome back, ' + name + '.', 'Good evening, ' + name + '. Take your time.'];
+    return ['Welcome back, ' + name + '.', 'Still working on something, ' + name + '?', 'Good to see you, ' + name + '.'];
+  }
+  function invitationVariants(period, name) {
+    if (period === 'morning') return ['What would you like to work on today, ' + name + '?', 'Pick up where you left off, ' + name + '.', 'Ready when you are, ' + name + '.'];
+    if (period === 'afternoon') return ['What are you working on, ' + name + '?', 'Pick up where you left off, ' + name + '.', 'Choose one thing and start there, ' + name + '.'];
+    if (period === 'evening') return ['What would you like to finish today, ' + name + '?', 'Pick up where you left off, ' + name + '.', 'Take the next step when you are ready, ' + name + '.'];
+    return ['Choose one thing to work on, ' + name + '.', 'Pick up where you left off, ' + name + '.', 'You can continue whenever you are ready, ' + name + '.'];
+  }
+  function hashPick""",
+        home,
+        count=1,
+    )
+    if greeting_count != 1:
+        raise SystemExit("Could not safely update the home greeting copy")
+    home = home.replace("return kind === 'invite' ? 'Pick up a question and follow it.' : 'Welcome to Merdd Labs.';",
+                        "return kind === 'invite' ? 'Choose what you would like to work on.' : 'Welcome to Merdd.';")
+    home = home.replace("Notes and learning records are saved on this device.",
+                        "Your research syncs with Merdd. Work in other tools stays on this device.")
+    home = home.replace("RESEARCH NOTES", "RESEARCH DOCUMENTS")
+    home = home.replace("saved on this device</span></div>", "in your library</span></div>", 1)
+    home = home.replace("saved locally</span></div>", "on this device</span></div>", 1)
+    home = home.replace("in the periodic quiz", "in the periodic table")
+    home = home.replace("YOUR LAB BENCH", "YOUR WORKSPACE")
+    home = home.replace("Choose a place to begin", "What would you like to work on?")
+    home = home.replace("Search research", "Search published papers")
+    home = home.replace("emry searches notes saved on this device and public citation records. It returns sources, not generated answers.",
+                        "Emry searches Merdd’s published research and returns the sources behind each result.")
+    write("modules/home.js", home)
+
+    index = read("index.html")
+    index = index.replace("Passcode-protected learning workspace", "Sign in to open your STEM workspace")
+    index = index.replace("Locked · enter the passcode to continue", "Locked · enter the access passcode to continue")
+    index = index.replace("Lock / Log Out", "Lock and sign out")
+    write("index.html", index)
+
+    for rel in ["modules/games.js", "modules/periodic-challenges.js", "modules/periodic-challenge-interactions.js"]:
+        source = read(rel)
+        source = source.replace("Choose an authenticated workspace first.",
+                                "Sign in to your Merdd account before continuing.")
+        source = source.replace("Choose an authenticated workspace and an interactive challenge.",
+                                "Choose an interactive challenge to continue.")
+        source = source.replace("Choose a workspace first.",
+                                "Sign in to your Merdd account first.")
+        source = source.replace("Not enough element records for this mode.",
+                                "There aren’t enough element records for this activity.")
+        source = source.replace("The existing element records do not support that challenge right now.",
+                                "That challenge isn’t available with the current element data.")
+        write(rel, source)
+
+    science = read("modules/science-ui.js")
+    science = science.replace("M.toast('Question not generated: '+err.message);",
+                              "M.toast('The practice question could not be created. Try again or choose another tool.');")
+    write("modules/science-ui.js", science)
+
+    research = read("modules/research.js")
+    research = research.replace("This document does not belong to the active workspace.",
+                                "This document isn’t linked to your signed-in account.")
+    research = research.replace("The document could not be duplicated in local storage.",
+                                "Merdd couldn’t make a copy of this document on this device. Your original is unchanged.")
+    write("modules/research.js", research)
+
+    flashcards = read("modules/flashcards.js")
+    if "function displayName()" not in flashcards:
+        flashcards = flashcards.replace(
+            "function profileName() { return Store.activeProfile(); }",
+            "function profileName() { return Store.activeProfile(); }\n  function displayName() { return M.Profiles && typeof M.Profiles.current === 'function' ? M.Profiles.current() : 'your account'; }"
+        )
+    flashcards = flashcards.replace("Replace '+profileName()+'’s current flashcard library?",
+                                    "Replace '+displayName()+'’s current flashcard library?")
+    flashcards = flashcards.replace("Profile replaced from a validated JSON backup.",
+                                    "Your flashcard library was restored from the validated backup.")
+    flashcards = flashcards.replace("The daily goal was not saved. Your previously saved profile remains unchanged.",
+                                    "The daily goal was not saved. Your previous settings remain unchanged.")
+    flashcards = flashcards.replace("The card change was not saved; the existing profile remains unchanged.",
+                                    "The card change was not saved. Your saved flashcards remain unchanged.")
+    write("modules/flashcards.js", flashcards)
+
     access = read("modules/access.js")
     access = access.replace(
         "Enter the shared security passcode to unlock this workspace. No individual account is required.",
