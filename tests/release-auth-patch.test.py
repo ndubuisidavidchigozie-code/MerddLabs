@@ -70,10 +70,19 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     for required_secret in ["MERDD_SESSION_SECRET", "MERDD_PUBLISH_CODE", "MERDD_ADMIN_BOOTSTRAP_CODE"]:
         if required_secret not in guide_text:
             raise SystemExit(f"Deployment guide omits required secret: {required_secret}")
-    if "gallery-only profile-picture requirement" not in guide_text:
-        raise SystemExit("Deployment guide must disclose the remaining gallery-only avatar blocker")
-    if not (public / "modules" / "account.js").is_file():
+    if "students choose only from the supplied preset avatar symbols" not in guide_text:
+        raise SystemExit("Deployment guide must specify preset-only avatars for students")
+    if "administrators can upload a profile picture from their device gallery" not in guide_text:
+        raise SystemExit("Deployment guide must specify gallery uploads for administrators")
+    account_client = public / "modules" / "account.js"
+    if not account_client.is_file():
         raise SystemExit("Account client was not installed")
+    account_text = account_client.read_text(encoding="utf-8")
+    for required_ui in ["function renderAvatarOptions()", "Choose your avatar", "Upload my profile picture", 'type="file" accept="image/png,image/jpeg,image/webp"', "/api/admin/avatar"]:
+        if required_ui not in account_text:
+            raise SystemExit(f"Account client is missing the expected role-specific avatar flow: {required_ui}")
+    if "administrator_required" not in (release / "cloudflare" / "lab-room.js").read_text(encoding="utf-8"):
+        raise SystemExit("Worker is missing the administrator-only avatar upload authorization")
     if not (public / "avatars" / "avatar-symbol-sheet.webp").is_file():
         raise SystemExit("Avatar sprite was not generated")
 
