@@ -49,6 +49,9 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         raise SystemExit("The v10 frontend is not configured for the auth/sync Worker")
     if "googleClientId:" not in config:
         raise SystemExit("The public Google OAuth client ID was not installed")
+    for secret_name in ["MERDD_SESSION_SECRET", "MERDD_PUBLISH_CODE", "MERDD_ADMIN_BOOTSTRAP_CODE"]:
+        if secret_name in config:
+            raise SystemExit(f"A Worker secret name leaked into frontend config: {secret_name}")
     wrangler = (release / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8")
     for required in [
         'MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"',
@@ -57,6 +60,18 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     ]:
         if required not in wrangler:
             raise SystemExit(f"Missing Worker configuration: {required}")
+    for secret_name in ["MERDD_SESSION_SECRET", "MERDD_PUBLISH_CODE", "MERDD_ADMIN_BOOTSTRAP_CODE"]:
+        if secret_name in wrangler:
+            raise SystemExit(f"A Worker secret was written into wrangler.toml: {secret_name}")
+    setup_guide = release / "cloudflare" / "GOOGLE-AUTH-RBAC-SETUP.md"
+    if not setup_guide.is_file():
+        raise SystemExit("The authentication deployment guide was not included in the patched release")
+    guide_text = setup_guide.read_text(encoding="utf-8")
+    for required_secret in ["MERDD_SESSION_SECRET", "MERDD_PUBLISH_CODE", "MERDD_ADMIN_BOOTSTRAP_CODE"]:
+        if required_secret not in guide_text:
+            raise SystemExit(f"Deployment guide omits required secret: {required_secret}")
+    if "gallery-only profile-picture requirement" not in guide_text:
+        raise SystemExit("Deployment guide must disclose the remaining gallery-only avatar blocker")
     if not (public / "modules" / "account.js").is_file():
         raise SystemExit("Account client was not installed")
     if not (public / "avatars" / "avatar-symbol-sheet.webp").is_file():
