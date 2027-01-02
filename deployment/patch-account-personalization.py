@@ -275,12 +275,16 @@ def remove_quest_surfaces():
     index = read("index.html")
     for asset in [
         '<link rel="stylesheet" href="./question-bank.css">\n',
+        '<link rel="stylesheet" href="./practice.css">\n',
+        '<link rel="stylesheet" href="./mistake-bank.css">\n',
         '  <script defer src="./modules/quiz.js"></script>\n',
         '  <script defer src="./modules/question-bank.js"></script>\n',
         '  <script defer src="./modules/exam-board-practice.js"></script>\n',
+        '  <script defer src="./modules/practice-center.js"></script>\n',
+        '  <script defer src="./modules/mistake-bank.js"></script>\n',
     ]:
         index = index.replace(asset, "")
-    index = re.sub(r'<button[^>]*data-view="quiz"[^>]*>.*?</button>', "", index, flags=re.S)
+    index = re.sub(r'<button[^>]*data-view="(?:quiz|practice|mistake-bank)"[^>]*>.*?</button>', "", index, flags=re.S)
     index = index.replace('<button type="button" data-view="about">The Lab Duo</button>',
                           '<button type="button" data-view="about">About Merdd</button>')
     index = index.replace("Merdd — an independent STEM learning platform created by David.",
@@ -293,9 +297,10 @@ def remove_quest_surfaces():
     write("app.js", app)
 
     home = read("modules/home.js")
-    home = re.sub(r"'<button class=\"feature-card card\" type=\"button\" data-view=\"quiz\">.*?</button>'\s*\+",
+    home = re.sub(r"'<button[^>]*data-view=\"(?:quiz|practice|mistake-bank)\"[^>]*>.*?</button>'\s*\+", "", home, flags=re.S)
                   "", home, flags=re.S)
     home = re.sub(r"'<button class=\"feature-card card qb-entry-card\"[^>]*data-action=\"question-manager-open\".*?</button>'\s*\+",
+    home = re.sub(r"'<button[^>]*data-view=\"(?:quiz|practice|mistake-bank)\"[^>]*>.*?</button>'\\s*\\+", "", home, flags=re.S)
                   "", home, flags=re.S)
     home = home.replace(
         "'DAVID &amp; MERCY · STEM WORKSPACE'",
@@ -322,7 +327,9 @@ def remove_quest_surfaces():
     errors = read("modules/error-boundaries.js")
     errors = errors.replace("    quiz: 'JAMB CBT and exam practice', ", "    ")
     errors = errors.replace("    'exam-board-practice': 'Exam-board practice', ", "    ")
-    errors = errors.replace("    'question-manager': 'Question Bank Manager', ", "    ")
+    errors = errors.replace("    'question-manager': 'Question Bank Manager', ", " ")
+    errors = errors.replace("    'practice': 'STEM Practice Centre', ", " ")
+    errors = errors.replace("    'mistake-bank': 'Mistake Bank', ", " ")
     errors = errors.replace("about: 'The Lab Duo'", "about: 'About Merdd'")
     errors = errors.replace("Component reset needed. Click here to reload this module.",
                             "This section needs to reload. Your other sections are still available.")
@@ -336,6 +343,10 @@ def remove_quest_surfaces():
         "./modules/quiz.js",
         "./modules/question-bank.js",
         "./modules/exam-board-practice.js",
+        "./modules/practice-center.js",
+        "./modules/mistake-bank.js",
+        "./practice.css",
+        "./mistake-bank.css",
         "./data/exam-practice.json",
         "./data/merdd-quest-seed.json",
     ]:
@@ -350,7 +361,11 @@ def remove_quest_surfaces():
         "modules/quiz.js",
         "modules/question-bank.js",
         "modules/exam-board-practice.js",
+        "modules/practice-center.js",
+        "modules/mistake-bank.js",
         "question-bank.css",
+        "practice.css",
+        "mistake-bank.css",
         "data/exam-practice.json",
         "data/merdd-quest-seed.json",
     ]:
