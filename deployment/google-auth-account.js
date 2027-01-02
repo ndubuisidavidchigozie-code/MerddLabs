@@ -271,7 +271,7 @@
                 error.message === 'administrator_required' ? 'This Google account does not have administrator access.' :
                 error.message === 'recovery_challenge_expired' || error.message === 'recovery_challenge_already_used' ? 'This recovery challenge expired or was already used. Start again.' :
                 'Password reset failed. Check your details and start a new recovery attempt.';
-              recoveryState = null; button.hidden = false;
+              recoveryState = null; button.hidden = false; button.disabled = false; button.textContent = 'Continue to Google verification';
             }
           }
         });
