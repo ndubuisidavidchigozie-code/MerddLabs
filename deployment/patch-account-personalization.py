@@ -260,7 +260,10 @@ def patch_account_scopes():
             s = s.replace("JAMB Biology focus", "Study focus")
             s = s.replace("JAMB focus:", "Study focus:")
             s = s.replace("['Biology','Anatomy Lab','JAMB']", "['Biology','Anatomy Lab']")
-            s = s.replace("JAMB section", "exam-specific section")
+            s = s.replace("JAMB section", "study section")
+            s = s.replace("JAMB sections describe useful topic patterns, not verified past-question claims.",
+                          "Study notes highlight useful topic patterns and are not presented as past-exam questions.")
+            s = s.replace("anatomy-jamb", "anatomy-study")
         write(rel, s)
 
     s = read("modules/reminders.js")
@@ -386,6 +389,9 @@ def patch_copy():
     home = home.replace("saved locally</span></div>", "on this device</span></div>", 1)
     home = home.replace("in the periodic quiz", "in the periodic table")
     home = home.replace("YOUR LAB BENCH", "YOUR WORKSPACE")
+    home = home.replace("The Lab Duo", "About Merdd")
+    home = home.replace("Meet David and Mercy, and explore the Theoretical Vault.",
+                        "Learn about Merdd and explore the Theoretical Vault.")
     home = home.replace("Choose a place to begin", "What would you like to work on?")
     home = home.replace("Search research", "Search published papers")
     home = home.replace("emry searches notes saved on this device and public citation records. It returns sources, not generated answers.",
@@ -411,6 +417,25 @@ def patch_copy():
         source = source.replace("The existing element records do not support that challenge right now.",
                                 "That challenge isn’t available with the current element data.")
         write(rel, source)
+
+    maps = read("modules/maps.js")
+    maps = maps.replace(
+        "Not past JAMB questions and not claimed to match the current JAMB syllabus. The official IBASS Geography listing was accessible, but a current syllabus file/version could not be verified.",
+        "These are original map-literacy questions, not past examination questions. Each item links to its source records."
+    )
+    maps = maps.replace(
+        "No item is represented as a verified past JAMB, WAEC, or NECO question.",
+        "These are original map-literacy questions, not questions copied from past examination papers."
+    )
+    maps = maps.replace(
+        "The evidence practice is original data-literacy material, not verified against a current JAMB syllabus. Each answer shows source IDs and limitations.",
+        "The evidence practice uses original data-literacy questions. Each answer shows its source IDs and any limitations."
+    )
+    maps = maps.replace(
+        "Original source-linked Atlas evidence practice; not verified against a current JAMB syllabus",
+        "Original source-linked Atlas evidence practice"
+    )
+    write("modules/maps.js", maps)
 
     science = read("modules/science-ui.js")
     science = science.replace("M.toast('Question not generated: '+err.message);",
