@@ -228,6 +228,13 @@ async function currentAdminUser(env, token) {
   return user && user.role === "ADMINISTRATOR" ? user : null;
 }
 
+function containsResearchDeletion(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 32) return false;
+  if (!Array.isArray(value) && value.kind === "research" && value.deleted === true) return true;
+  const values = Array.isArray(value) ? value : Object.values(value);
+  return values.some((item) => containsResearchDeletion(item, depth + 1));
+}
+
 function identityHeaders(user) {
   return {
     "X-Merdd-User-Id": user.id,
@@ -597,7 +604,8 @@ export default {
       }
       if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: isBatch ? "POST, OPTIONS" : "GET, POST, OPTIONS" });
       // The code itself never leaves the access endpoint; every read/write requires a signed session.
-      const user = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+      const token = bearerToken(request.headers.get("Authorization"));
+      let user = await currentUser(env, token);
       if (!user) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
       if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
 
@@ -609,6 +617,14 @@ export default {
       } catch (error) {
         if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         return jsonResponse({ error: "bad_request" }, 400, decision.allowOrigin);
+      }
+
+      let parsedBody = null;
+      try { parsedBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)); } catch { /* The Durable Object returns the canonical malformed-body error. */ }
+      if (containsResearchDeletion(parsedBody)) {
+        const administrator = await currentAdminUser(env, token);
+        if (!administrator) return jsonResponse({ error: "administrator_required" }, 403, decision.allowOrigin);
+        user = administrator;
       }
 
       try {
