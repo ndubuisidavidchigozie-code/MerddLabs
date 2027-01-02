@@ -612,8 +612,12 @@
         if (adminButton) adminButton.innerHTML = avatarMarkup(activeUser,true) + '<span>Admin</span>';
         adminError('Uploaded picture removed. Your preset avatar is restored.');
         if (button) button.disabled = true;
-      }).catch(function () {
-        adminError('The profile picture could not be removed. Check your connection and try again.');
+      }).catch(function (error) {
+        var reason = error && error.message ? error.message : 'request_failed';
+        adminError(reason === 'administrator_reauthentication_required' ? 'Administrator session expired. Sign in again and retry.' :
+          reason === 'administrator_required' ? 'Administrator permission was not accepted. Sign in again and retry.' :
+          reason === 'invalid_avatar_image' ? 'The server rejected the removal request. The staging Worker may need the matching update.' :
+          'Picture removal failed (' + reason + '). Refresh and retry.');
         if (button) button.disabled = false;
       });
   }
