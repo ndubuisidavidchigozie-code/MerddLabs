@@ -455,6 +455,7 @@ def remove_atlas_quiz():
         raise SystemExit("Atlas map wrapper anchor missing")
     maps = maps.replace(old_wrapper, new_wrapper, 1)
     maps = maps.replace("    renderQuizIntoPage();\n", "")
+    maps = maps.replace("        if (successKey === 'nigeriaAtlasPractice') renderQuizIntoPage();\n", "")
     maps = maps.replace("    clearInterval(timerHandle); timerHandle = null;\n", "")
     maps = maps.replace(
         "    if (M.atlasQuiz && M.atlasQuiz.active) { M.atlasQuiz.active=false; M.atlasQuiz.paused=true; }\n",
