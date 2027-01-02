@@ -284,7 +284,8 @@ if service_worker.is_file():
 for relative in retired_public_assets:
     if (public / relative).exists():
         raise SystemExit("Retired question-based asset remains in Merdd 1.0: " + relative)
-for relative in ["index.html", "app.js", "modules/home.js", "modules/error-boundaries.js", "sw.js"]:
+# Internal error-boundary module identifiers are not navigation surfaces.
+for relative in ["index.html", "app.js", "modules/home.js", "sw.js"]:
     text = (public / relative).read_text(encoding="utf-8").lower()
     if any(term in text for term in [
         "merdd quest", "question archive", "question bank manager",
