@@ -369,7 +369,7 @@ export default {
           causeMessage: error && typeof error.authCauseMessage === "string" ? error.authCauseMessage : undefined,
           causeCode: error && typeof error.authCauseCode === "string" ? error.authCauseCode : undefined
         });
-        return jsonResponse({ error: "authentication_unavailable", diagnostic }, 503, decision.allowOrigin);
+        return jsonResponse({ error: "authentication_unavailable", stage: diagnostic }, 503, decision.allowOrigin);
       }
     }
 
