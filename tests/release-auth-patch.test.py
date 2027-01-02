@@ -92,9 +92,9 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         raise SystemExit("Science question generator remains in Merdd 1.0")
     if "anatomy-flashcard" not in anatomy or "science-solve" not in science_ui:
         raise SystemExit("Removing question features damaged Anatomy flashcards or Science solvers")
-    if re.search(r"\\.anatomy-(?:quiz|answer|question|jamb)", (public / "anatomy.css").read_text(encoding="utf-8")):
+    if re.search(r"\.anatomy-(?:quiz|answer|question|jamb)", (public / "anatomy.css").read_text(encoding="utf-8")):
         raise SystemExit("Retired Anatomy quiz styling remains in Merdd 1.0")
-    if re.search(r"\\.science-(?:practice|question|mistakes)", (public / "scientific-tools.css").read_text(encoding="utf-8")):
+    if re.search(r"\.science-(?:practice|question|mistakes)", (public / "scientific-tools.css").read_text(encoding="utf-8")):
         raise SystemExit("Retired Science practice styling remains in Merdd 1.0")
     games = (public / "modules" / "games.js").read_text(encoding="utf-8")
     if re.search(r"quiz|question|periodic-start|periodic-answer|periodic-next|formula match|M\.periodicGame|M\.formulaGame|M\.gameMode", games, re.I):
