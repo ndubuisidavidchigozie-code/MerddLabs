@@ -482,7 +482,7 @@ def patch_copy():
   }"""
     )
     sync, park_count = re.subn(
-        r"(?ms)^  function parkFailed\\(entry, status\\) \\{.*?^  \\}\\n",
+        r"(?ms)^  function parkFailed\(entry, status\) \{.*?^  \}\n",
         """  function parkFailed(entry, status, errorCode) {
     var failed = M.store.read(failedKey, []);
     if (!Array.isArray(failed)) failed = [];
@@ -497,7 +497,7 @@ def patch_copy():
     if park_count != 1:
         raise SystemExit("Could not update failed-sync record storage")
     sync, reject_count = re.subn(
-        r"(?ms)^  function reject\\(entry, status, rejected\\) \\{.*?^  // Each step returns",
+        r"(?ms)^  function reject\(entry, status, rejected\) \{.*?^  // Each step returns",
         """  function reject(entry, status, rejected, errorCode) {
     // Keep the local record intact. Ownership and permission failures must never
     // turn a published paper into a draft or overwrite its saved contents.
@@ -532,7 +532,7 @@ def patch_copy():
     if reject_count != 1:
         raise SystemExit("Could not update sync rejection handling")
     sync, one_count = re.subn(
-        r"(?ms)^  async function sendOne\\(entry, rejected\\) \\{.*?^  async function sendBatch",
+        r"(?ms)^  async function sendOne\(entry, rejected\) \{.*?^  async function sendBatch",
         """  async function sendOne(entry, rejected) {
     var response = await apiFetch('records', {
       method: 'POST',
@@ -577,7 +577,7 @@ def patch_copy():
     if one_count != 1:
         raise SystemExit("Could not update single-record sync error handling")
     sync, batch_count = re.subn(
-        r"(?ms)^  async function sendBatch\\(queue, rejected\\) \\{.*?^  async function flush\\(",
+        r"(?ms)^  async function sendBatch\(queue, rejected\) \{.*?^  async function flush\(",
         """  async function sendBatch(queue, rejected) {
     var entries = nextBatch(queue);
     var response = await apiFetch('records/batch', {
