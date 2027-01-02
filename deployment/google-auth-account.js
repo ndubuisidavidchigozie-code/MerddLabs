@@ -140,7 +140,15 @@
           email_already_registered:'This email is already linked to another account. Contact an administrator.',
           account_not_found:'Account not found. Start registration again.',
           account_banned:'This Google account has been blocked from Merdd by an administrator.',
-          account_suspended:'This account is suspended. Contact a Merdd administrator.'
+          account_suspended:'This account is suspended. Contact a Merdd administrator.',
+          google_auth_not_configured:'Google sign-in is not configured correctly on the account service.',
+          google_verification_unavailable:'The account service could not reach Google to verify sign-in. Try again later.',
+          google_signing_keys_unavailable:'Google sign-in verification is temporarily unavailable. Try again later.',
+          unverified_google_identity:'Google returned an identity that did not pass verification. Check the configured OAuth client and try again.',
+          invalid_google_token:'Google returned an invalid sign-in token. Start sign-in again.',
+          invalid_google_signature:'Google sign-in token signature verification failed.',
+          unknown_google_signing_key:'Google sign-in key could not be verified. Try again.',
+          authentication_unavailable:'The account service encountered an internal authentication error. Try again later.'
         };
         showError(messages[result.payload && result.payload.error] || 'Sign-in failed. Check your connection and try again.');
         return;
