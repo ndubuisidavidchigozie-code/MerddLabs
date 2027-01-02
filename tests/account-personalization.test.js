@@ -80,12 +80,12 @@ assert.equal(M.store.write('merdd_articles', [paperA]), true, 'paper should save
 assert.equal(JSON.stringify(M.store.read('merdd_articles', [])), JSON.stringify([paperA]),
   'saved paper should be readable by the same account');
 
-M.store.write('merdd_articles', [{
+assert.equal(M.store.write('merdd_articles', [{
   id:'wrong-owner', title:'Must not be adopted by display name',
   author:'Ayo', ownerProfile:'Ayo'
-}]);
-assert.equal(M.store.read('merdd_articles', []).length, 0,
-  'display name must never be treated as proof of account ownership');
+}]), false, 'display name must never be treated as proof of account ownership');
+assert.equal(JSON.stringify(M.store.read('merdd_articles', [])), JSON.stringify([paperA]),
+  'a rejected cross-account write must not overwrite the existing paper');
 
 M.Profiles.clear();
 user = {id:'google-sub-456', displayName:'Mira'};
