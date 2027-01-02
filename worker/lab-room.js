@@ -15,17 +15,7 @@ const IMMUTABLE_KIND = "research-doc";
 const ACCESS_WINDOW_MS = 15 * 60_000;
 const MAX_ACCESS_ATTEMPTS = 5;
 // Only shared learning data is accepted; device-only timer and calculator history are excluded.
-const ALLOWED_KINDS = new Set([
-  "research",
-  "research-doc",
-  "derivation",
-  "experiment",
-  "progress",
-  "quiz-score",
-  "game-score",
-  "body-run",
-  "map-run",
-]);
+const ALLOWED_KINDS = new Set(["research", "research-doc"]);
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const BLOCKED_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -312,4 +302,219 @@ export class LabRoom extends DurableObject {
     try {
       const bytes = await readBoundedBody(request, MAX_BATCH_REQUEST_BYTES);
       const payload = parseJsonBytes(bytes);
-      if (!payloa --- TRUNCATED --- 21,042 chars
+      if (!payload || Array.isArray(payload) || !Array.isArray(payload.records)
+        || payload.records.length === 0 || payload.records.length > MAX_BATCH_RECORDS) {
+        throw new RoomError(400, "invalid_batch");
+      }
+      const prepared = payload.records.map((item) => {
+        try {
+          return { ok: true, ...validateRecordObject(item) };
+        } catch (error) {
+          if (!(error instanceof RoomError)) throw error;
+          return {
+            ok: false,
+            status: error.status,
+            error: error.code,
+            kind: item && typeof item.kind === "string" ? item.kind : undefined,
+            id: item && typeof item.id === "string" ? item.id : undefined,
+          };
+        }
+      });
+      const validCount = prepared.filter((entry) => entry.ok).length;
+      const results = new Array(prepared.length);
+      const changedMessages = [];
+      this.ctx.storage.transactionSync(() => {
+        if (validCount > 0) this.consumeWriteBudget(safeClientHash(request), validCount);
+        prepared.forEach((entry, index) => {
+          if (!entry.ok) {
+            results[index] = { ok: false, status: entry.status, error: entry.error, kind: entry.kind, id: entry.id };
+            return;
+          }
+          try {
+            const { accepted, changed } = this.storeRecord(entry.record, entry.serialized, entry.baseRevision);
+            results[index] = { ok: true, ...accepted };
+            if (changed) changedMessages.push(accepted);
+          } catch (error) {
+            if (!(error instanceof RoomError)) throw error;
+            results[index] = { ok: false, status: error.status, error: error.code, kind: entry.record.kind, id: entry.record.id, ...error.details };
+          }
+        });
+      });
+      for (const message of changedMessages) this.broadcast(message);
+      return jsonResponse({ results }, 200);
+    } catch (error) {
+      if (error instanceof RoomError) return jsonResponse({ error: error.code, ...error.details }, error.status, error.headers);
+      return jsonResponse({ error: "storage_unavailable" }, 503);
+    }
+  }
+
+  async handleAccessAttempt(request) {
+    if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, { Allow: "POST" });
+    if (!contentTypeIsJson(request)) return jsonResponse({ error: "unsupported_media_type" }, 415);
+    try {
+      const bytes = await readBoundedBody(request);
+      let payload;
+      try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+      catch { throw new RoomError(400, "bad_request"); }
+      if (!payload || typeof payload.valid !== "boolean") throw new RoomError(400, "bad_request");
+      const clientHash = safeClientHash(request);
+      const now = Date.now();
+      this.ctx.storage.sql.exec("DELETE FROM access_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+      const row = this.ctx.storage.sql.exec("SELECT window_started_at, attempts FROM access_attempts WHERE client_hash = ?", clientHash).toArray()[0];
+      const sameWindow = row && (now - Number(row.window_started_at)) < ACCESS_WINDOW_MS;
+      const attempts = sameWindow ? Number(row.attempts) : 0;
+      if (attempts >= MAX_ACCESS_ATTEMPTS) {
+        const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(row.window_started_at))) / 1000));
+        return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+      }
+      if (payload.valid) {
+        this.ctx.storage.sql.exec("DELETE FROM access_attempts WHERE client_hash = ?", clientHash);
+        return jsonResponse({ allowed: true }, 200);
+      }
+      const windowStartedAt = sameWindow ? Number(row.window_started_at) : now;
+      this.ctx.storage.sql.exec(
+        `INSERT INTO access_attempts (client_hash, window_started_at, attempts)
+         VALUES (?, ?, 1)
+         ON CONFLICT(client_hash) DO UPDATE SET
+           window_started_at = excluded.window_started_at,
+           attempts = ?`,
+        clientHash,
+        windowStartedAt,
+        sameWindow ? attempts + 1 : 1,
+      );
+      return jsonResponse({ allowed: true }, 200);
+    } catch (error) {
+      if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status, error.headers);
+      return jsonResponse({ error: "storage_unavailable" }, 503);
+    }
+  }
+
+  readSnapshot() {
+    try {
+      const rows = this.ctx.storage.sql.exec(
+        "SELECT kind, id, json, revision, updated_at FROM records WHERE kind IN ('research', 'research-doc') ORDER BY kind, id",
+      );
+      const records = [];
+      for (const row of rows) {
+        records.push({
+          kind: row.kind,
+          id: row.id,
+          record: JSON.parse(row.json),
+          revision: Number(row.revision),
+          updatedAt: Number(row.updated_at),
+        });
+      }
+      return jsonResponse({ records });
+    } catch {
+      return jsonResponse({ error: "storage_unavailable" }, 503);
+    }
+  }
+
+  // Counts writes per client per minute in SQLite. Expired rows are pruned on every call, and only
+  // requests carrying a valid session reach this point, so the table stays tiny.
+  consumeWriteBudget(clientHash, cost) {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    sql.exec("DELETE FROM write_windows WHERE window_started_at < ?", now - (WRITE_WINDOW_MS * 2));
+    const row = sql.exec(
+      "SELECT window_started_at, writes FROM write_windows WHERE client_hash = ?",
+      clientHash,
+    ).toArray()[0];
+    const sameWindow = row && (now - Number(row.window_started_at)) < WRITE_WINDOW_MS;
+    const used = sameWindow ? Number(row.writes) : 0;
+    if (used + cost > MAX_WRITES_PER_WINDOW) {
+      const startedAt = sameWindow ? Number(row.window_started_at) : now;
+      const retryAfter = Math.max(1, Math.ceil((WRITE_WINDOW_MS - (now - startedAt)) / 1000));
+      throw new RoomError(429, "rate_limited", { "Retry-After": String(retryAfter) });
+    }
+    sql.exec(
+      `INSERT INTO write_windows (client_hash, window_started_at, writes)
+       VALUES (?, ?, ?)
+       ON CONFLICT(client_hash) DO UPDATE SET
+         window_started_at = excluded.window_started_at,
+         writes = excluded.writes`,
+      clientHash,
+      sameWindow ? Number(row.window_started_at) : now,
+      used + cost,
+    );
+  }
+
+  broadcast(message) {
+    if (!message || (message.kind !== "research" && message.kind !== "research-doc")) return;
+    const data = JSON.stringify(message);
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      try {
+        socket.send(data);
+      } catch {
+        try {
+          socket.close(1011, "Broadcast unavailable");
+        } catch {
+          // A failed client connection must not roll back an accepted database write.
+        }
+      }
+    }
+  }
+
+  handleLive(request) {
+    if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return jsonResponse({ error: "websocket_required" }, 426);
+    }
+    const configured = this.env.MERDD_ALLOWED_ORIGIN;
+    const origin = request.headers.get("Origin");
+    if (typeof configured !== "string" || configured.length === 0 || configured.includes("*") || origin !== configured) {
+      return jsonResponse({ error: "origin_not_allowed" }, 403);
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ connectedAt: Date.now() });
+    const headers = makeOriginHeaders(request, this.env);
+    headers.set("Upgrade", "websocket");
+    headers.set("Sec-WebSocket-Protocol", "merdd-session");
+    return new Response(null, { status: 101, headers, webSocket: client });
+  }
+
+  async webSocketMessage(socket, message) {
+    // Read-only live channel: clients may request snapshots and send liveness pings, never record writes.
+    try {
+      const raw = typeof message === "string" ? message : new TextDecoder().decode(message);
+      const payload = JSON.parse(raw);
+      if (payload && payload.type === "ping") {
+        socket.send(JSON.stringify({ type: "pong", serverTime: Date.now() }));
+        return;
+      }
+      if (payload && payload.type === "hello") {
+        // Read and emit the current snapshot synchronously in this Durable Object event.
+        // This removes the gap between the initial HTTP snapshot and live subscription.
+        const rows = this.ctx.storage.sql.exec(
+          "SELECT kind, id, json, revision, updated_at FROM records WHERE kind IN ('research', 'research-doc') ORDER BY kind, id",
+        );
+        for (const row of rows) {
+          socket.send(JSON.stringify({
+            type: "record",
+            kind: row.kind,
+            id: row.id,
+            record: JSON.parse(row.json),
+            revision: Number(row.revision),
+            updatedAt: Number(row.updated_at),
+          }));
+        }
+        socket.send(JSON.stringify({ type: "ready", serverTime: Date.now() }));
+        return;
+      }
+      socket.close(1008, "Unsupported live-channel message");
+    } catch {
+      try { socket.close(1008, "Invalid live-channel message"); } catch { /* Ignore an already-closed connection. */ }
+    }
+  }
+
+  async webSocketClose(socket, code, reason, wasClean) {
+    // Required callback for the Hibernation API; this room has no additional close state.
+  }
+
+  async webSocketError(socket, error) {
+    // Do not log client payloads, IP identifiers, or bearer credentials.
+  }
+}
