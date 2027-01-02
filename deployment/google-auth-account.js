@@ -641,6 +641,8 @@
             activeUser = result.user; storageWrite(USER_KEY,JSON.stringify(activeUser));
             var button = document.getElementById('merdd-admin-open');
             if (button) button.innerHTML = avatarMarkup(activeUser,true) + '<span>Admin</span>';
+            var removeButton = document.getElementById('merdd-admin-remove-avatar');
+            if (removeButton) removeButton.disabled = false;
             adminError('Profile picture uploaded. It has been center-cropped to a clean square and is displayed as a circle.');
           }).catch(function () { adminError('The profile picture could not be saved. Check your connection and try again.'); });
       };
