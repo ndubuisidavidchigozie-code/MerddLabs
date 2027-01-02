@@ -244,6 +244,8 @@ retired_public_assets = [
     "mistake-bank.css",
     "data/exam-practice.json",
     "data/merdd-quest-seed.json",
+    "data/practice-questions.json",
+    "data/nigeria-atlas-practice.json",
 ]
 for relative in retired_public_assets:
     target = public / relative
