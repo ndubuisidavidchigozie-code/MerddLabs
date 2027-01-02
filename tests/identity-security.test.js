@@ -343,6 +343,6 @@ test("suspension and banning cannot remove the final active administrator", () =
 
 
 test("Durable Object module exports the class imported by the Worker entrypoint", () => {
-  assert.match(indexSource, /import\s*\{\s*LabRoom\s*\}\s*from\s*["']\.\/lab-room\.js["']/);
-  assert.match(roomSource, /export\s*\{\s*LabRoom\s*\}/);
+  assert.match(worker, /import\s*\{\s*LabRoom\s*\}\s*from\s*["']\.\/lab-room\.js["']/);
+  assert.match(room, /export\s*\{\s*LabRoom\s*\}/);
 });
