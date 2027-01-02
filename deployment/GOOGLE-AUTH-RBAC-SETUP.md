@@ -16,6 +16,10 @@ The existing `MERDD_SESSION_SECRET`, `MERDD_PUBLISH_CODE`, and `MERDD_ALLOWED_OR
 
 The previous short administrator proof code must not be reused as the bootstrap secret. Keep the new bootstrap code in Cloudflare as a secret; do not commit it, put it in `config.js`, or paste it into source control.
 
+## Pages frontend configuration
+
+The release archive currently ships with an empty `syncBaseUrl`. Before applying the frontend patch or publishing Pages, set `window.MERDD_CONFIG.syncBaseUrl` to the HTTPS base URL of the deployed `merdd-lab-sync` Worker (for example, `https://<your-worker>.<your-subdomain>.workers.dev`, using the actual deployed hostname). The account client refuses to open the workspace when this endpoint is empty. Keep the Google client ID in `config.js`; never put the administrator bootstrap code or Worker secrets in frontend configuration.
+
 ## Google OAuth client
 
 The browser uses Google Identity Services with the public OAuth client ID. The Worker validates the ID-token RS256 signature against Google's published signing keys, then checks issuer, audience, expiry, issued-at time, verified email, and the per-login nonce. No Google client secret is required or stored.
