@@ -146,3 +146,12 @@ test("account client collects separate credentials and routes admin calls throug
   assert.ok(accountClient.includes("path.indexOf('/api/admin/') === 0"));
   assert.ok(accountClient.includes("adminTokenExpiresAt"));
 });
+
+test("promoted administrators must enroll a distinct admin password before step-up authentication", () => {
+  assert.ok(room.includes("/internal/identity/enroll-admin-password"));
+  assert.ok(room.includes("ADMIN_PASSWORD_ENROLLED"));
+  assert.ok(room.includes("administrator_password_not_set"));
+  assert.ok(worker.includes('url.pathname === "/api/admin/enroll-password"'));
+  assert.ok(accountClient.includes("newly promoted to administrator"));
+  assert.ok(accountClient.includes("adminPassword"));
+});
