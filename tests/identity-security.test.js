@@ -6,55 +6,55 @@ const worker = readFileSync(new URL("../worker/index.js", import.meta.url), "utf
 const room = readFileSync(new URL("../worker/lab-room.js", import.meta.url), "utf8");
 
 test("Google authentication verifies identity before issuing a user-bound session", () => {
-  assert.match(worker, /verifyGoogleIdToken\\(body\\.idToken, env, body\\.nonce\\)/);
-  assert.match(worker, /issueSessionToken\(env, registered\.user\)/);
-  assert.match(worker, /sub: user\.id/);
+  assert.ok(worker.includes("verifyGoogleIdToken(body.idToken, env, body.nonce)"));
+  assert.ok(worker.includes("issueSessionToken(env, registered.user)"));
+  assert.ok(worker.includes("sub: user.id"));
 });
 
 test("every signed-in request resolves the current persistent account state", () => {
-  assert.match(worker, /async function currentUser\(env, token\)/);
-  assert.match(worker, /payload\.user\.state !== "ACTIVE"/);
-  assert.match(worker, /currentUser\(env, bearerToken\(request\.headers\.get\("Authorization"\)\)\)/);
+  assert.ok(worker.includes("async function currentUser(env, token)"));
+  assert.ok(worker.includes('payload.user.state !== "ACTIVE"'));
+  assert.ok(worker.includes("currentUser(env, bearerToken(request.headers.get(\"Authorization\")))"));
 });
 
 test("administrator operations are role-gated in both Worker and Durable Object", () => {
-  assert.match(worker, /actor\.role !== "ADMINISTRATOR"/);
-  assert.match(room, /actor\.role !== "ADMINISTRATOR"/);
+  assert.ok(worker.includes('actor.role !== "ADMINISTRATOR"'));
+  assert.ok(room.includes('actor.role !== "ADMINISTRATOR"'));
   for (const action of ["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME","DELETE_AND_BAN"]) {
     assert.ok(room.includes(action), "missing action " + action);
   }
 });
 
-test("the owner account cannot be demoted or suspended and the last active administrator is protected", () => {
-  assert.match(room, /target\\.is_owner && \\["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"\\]/);
-  assert.match(room, /last_active_administrator/);
+test("the owner account cannot be demoted or deleted and the last active administrator is protected", () => {
+  assert.ok(room.includes('target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"]'));
+  assert.ok(room.includes("last_active_administrator"));
 });
 
 test("Research deletion requires administrator role at the storage boundary and creates an audit record", () => {
-  assert.match(room, /function assertRecordPermission\(record, request\)/);
-  assert.match(room, /actorRole !== "ADMINISTRATOR"/);
-  assert.match(room, /PAPER_DELETED/);
-  assert.match(room, /previousRecord/);
+  assert.ok(room.includes("function assertRecordPermission(record, request)"));
+  assert.ok(room.includes('actorRole !== "ADMINISTRATOR"'));
+  assert.ok(room.includes("PAPER_DELETED"));
+  assert.ok(room.includes("previousRecord"));
 });
 
 test("deleted accounts are permanently blocked by verified Google email and subject", () => {
-  assert.match(room, /CREATE TABLE IF NOT EXISTS merdd_banned_identities/);
-  assert.match(room, /account_banned/);
-  assert.match(room, /ACCOUNT_DELETED_AND_BANNED/);
-  assert.match(room, /DELETE_AND_BAN/);
-  assert.match(room, /google_sub = \?/);
+  assert.ok(room.includes("CREATE TABLE IF NOT EXISTS merdd_banned_identities"));
+  assert.ok(room.includes("account_banned"));
+  assert.ok(room.includes("ACCOUNT_DELETED_AND_BANNED"));
+  assert.ok(room.includes("DELETE_AND_BAN"));
+  assert.ok(room.includes("google_sub = ?"));
 });
 
-test("administrator profile uploads are restricted to validated WebP data and stored as circular avatar data", () => {
+test("administrator profile uploads are restricted to validated WebP data and stored as avatar data", () => {
   assert.ok(room.includes("/internal/identity/avatar"));
-  assert.ok(room.includes("data:image\\\\/webp;base64"));
-  assert.match(room, /avatar_data/);
+  assert.ok(room.includes("data:image\\/webp;base64"));
+  assert.ok(room.includes("avatar_data"));
   assert.ok(worker.includes("/api/admin/avatar"));
 });
 
 test("account and audit data persist in the Durable Object SQLite store", () => {
-  assert.match(room, /CREATE TABLE IF NOT EXISTS merdd_users/);
-  assert.match(room, /CREATE TABLE IF NOT EXISTS merdd_audit_log/);
-  assert.match(room, /ACCOUNT_REGISTERED/);
-  assert.match(room, /internal\/identity\/audit/);
+  assert.ok(room.includes("CREATE TABLE IF NOT EXISTS merdd_users"));
+  assert.ok(room.includes("CREATE TABLE IF NOT EXISTS merdd_audit_log"));
+  assert.ok(room.includes("ACCOUNT_REGISTERED"));
+  assert.ok(room.includes("internal/identity/audit"));
 });
