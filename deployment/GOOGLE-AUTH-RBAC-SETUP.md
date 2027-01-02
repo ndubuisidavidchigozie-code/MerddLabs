@@ -1,80 +1,88 @@
-# Merdd Google Authentication and RBAC — deployment prerequisites
+# Merdd Google Authentication and RBAC — deployment and release checklist
 
-This feature is being developed on `feature/google-auth-rbac`. Do not deploy it to production until the frontend patch, Worker tests, and authorization tests have all passed.
+This feature is being developed on the draft branch `feature/google-auth-rbac`. Production remains on `main`. Do not merge or deploy until the release gates below are complete.
 
-## Worker variables and secrets
+## Worker configuration
 
-Configure these on the `merdd-lab-sync` Worker before enabling the new login flow:
+Set these plain-text variables on the `merdd-lab-sync` Worker:
 
-| Name | Type | Value |
-|---|---|---|
-| `GOOGLE_CLIENT_ID` | Plain-text variable | The Merdd Google OAuth Web Client ID |
-| `MERDD_OWNER_EMAIL` | Plain-text variable | `david35ij@gmail.com` |
-| `MERDD_ADMIN_BOOTSTRAP_CODE` | Secret | A newly generated, high-entropy one-time administrator bootstrap code (at least 16 characters) |
+| Variable | Required value |
+|---|---|
+| `GOOGLE_CLIENT_ID` | The Merdd Google OAuth Web Client ID |
+| `MERDD_OWNER_EMAIL` | `david35ij@gmail.com` |
+| `MERDD_ALLOWED_ORIGIN` | Exact Pages origin: `https://merdd.pages.dev` |
 
-The existing `MERDD_SESSION_SECRET`, `MERDD_PUBLISH_CODE`, and `MERDD_ALLOWED_ORIGIN` settings must remain configured. Do not replace or expose them as client-side values.
+Configure these as **Cloudflare Worker secrets**, never as source files or frontend configuration:
 
-The previous short administrator proof code must not be reused as the bootstrap secret. Keep the new bootstrap code in Cloudflare as a secret; do not commit it, put it in `config.js`, or paste it into source control.
+| Secret | Requirement |
+|---|---|
+| `MERDD_SESSION_SECRET` | At least 32 characters; used for signed sessions and keyed IP hashes |
+| `MERDD_PUBLISH_CODE` | Existing app-wide access passcode; retain the currently configured value unless deliberately rotated |
+| `MERDD_ADMIN_BOOTSTRAP_CODE` | New high-entropy one-time owner-registration code, at least 16 characters |
 
-## Pages frontend configuration
+The first owner registration must supply the bootstrap code and a separate administrator password. Do not reuse an old short administrator proof code. Do not commit or paste any secret into this repository. The public Google OAuth client ID is not a secret; a Google client secret is not required.
 
-The release archive currently ships with an empty `syncBaseUrl`. Before applying the frontend patch or publishing Pages, set `window.MERDD_CONFIG.syncBaseUrl` to the HTTPS base URL of the deployed `merdd-lab-sync` Worker (for example, `https://<your-worker>.<your-subdomain>.workers.dev`, using the actual deployed hostname). The account client refuses to open the workspace when this endpoint is empty. Keep the Google client ID in `config.js`; never put the administrator bootstrap code or Worker secrets in frontend configuration.
+Example secret setup (run from the Worker project directory, entering each value only when Wrangler prompts):
 
-## Google OAuth client
+```bash
+npx wrangler secret put MERDD_SESSION_SECRET
+npx wrangler secret put MERDD_PUBLISH_CODE
+npx wrangler secret put MERDD_ADMIN_BOOTSTRAP_CODE
+```
 
-The browser uses Google Identity Services with the public OAuth client ID. The Worker validates the ID-token RS256 signature against Google's published signing keys, then checks issuer, audience, expiry, issued-at time, verified email, and the per-login nonce. No Google client secret is required or stored.
+Generate a new high-entropy bootstrap code in a trusted password manager or secure random generator. Store it securely for the one-time owner registration. Do not put it in `wrangler.toml`, `config.js`, a README, or chat.
 
-Ensure the OAuth client has the exact production Merdd origin configured as an authorized JavaScript origin before rollout.
+## Google OAuth
 
-## Release patch
+The browser uses Google Identity Services with the public OAuth client ID. The Worker verifies the ID-token RS256 signature against Google's published signing keys, then checks issuer, audience, expiry, issued-at time, verified email and the per-authentication nonce. Configure the exact Pages origin as an authorized JavaScript origin in the Google Cloud OAuth client.
 
-After extracting the current release archive, run:
+## v10 release integration
+
+The tracked v10 archive contains `merdd-phase4/public` and `merdd-phase4/cloudflare`. Run the patcher after extracting the archive:
 
 ```bash
 python deployment/patch-google-auth.py /path/to/extracted/merdd-phase4/public
 ```
 
-The patch installs the Google account onboarding module, generates a square-cell WebP sprite from the supplied 20-symbol sheet (preserving artwork proportions), adds the public client ID, separates the shared passcode session from the Google account session, and binds local student data to stable account IDs. The patch script requires Pillow (`python -m pip install Pillow`). The existing David and Mercy Lab Duo artwork is not replaced.
+The patcher installs the account client and four Worker modules, creates the supplied avatar-symbol sprite, configures the public Worker URL and Google client ID, and sets the Pages origin. It does not write Cloudflare secrets into the archive. Pillow is required to generate the WebP sprite:
 
-## Administrator account controls
+```bash
+python -m pip install Pillow
+```
 
-After the account client is installed, an active administrator sees an **Admin** control in the workspace header. The Administration panel provides the registered-account list, account status/role controls, student avatar selection, a form to block a Google email before registration, the blocked-identity list, and recent audit history.
+The automated v10 integration gate is now passing: GitHub Actions run [53288720786](https://github.com/ndubuisidavidchigozie-code/MerddLabs/actions/runs/53288720786) extracted the tracked archive, applied the patcher, verified the account client/avatar sprite and four Worker modules, checked frontend/Worker configuration, and ran JavaScript syntax checks over the patched frontend and Worker files. The identity/RBAC regression tests in that workflow also passed.
 
-**Delete + permanently ban** records the verified Google email and Google subject in the Durable Object ban table, writes an audit event, and deletes the user row atomically. Subsequent sign-in/registration attempts for that email or Google subject are rejected. The owner account is protected, and the last active administrator cannot be deleted.
+This CI result is not a browser test or a live Cloudflare test.
 
-The administrator's own uploaded profile image is center-cropped in the browser to 512×512 WebP, size-limited, validated by the Worker, persisted in the Durable Object, and displayed with a circular mask. Student accounts use the approved 20-symbol avatar set; administrators can change a student's symbol from the Administration panel.
+## Authentication and authorization behaviour
 
-## Security gates before production
+- Google identity is verified server-side; a Google subject is permanently linked to one Merdd account.
+- New accounts require a Merdd account password. The initial owner additionally requires a distinct administrator password and the one-time bootstrap secret.
+- Passwords are hashed server-side using PBKDF2-SHA256 (310,000 iterations, unique 128-bit salt, 256-bit derived key); plaintext credentials are not persisted.
+- Password sign-in resolves an existing Google-linked account and cannot register or rebind an identity.
+- Administrator operations require a separate administrator password and a signed 10-minute step-up token. The server re-checks the current role and account state on each privileged request.
+- Account and administrator password recovery require fresh Google identity verification and a one-time, ten-minute challenge. Administrator-password recovery also requires the current Merdd account password.
+- Successful password resets increment the credential version and revoke existing sessions, including sessions on other devices.
+- Only Research records are synchronized. Research deletion is authorized at the Durable Object storage boundary for administrators only.
+- Account deletion + ban, promotion/revocation, suspension/restoration, profile changes and blocking an email before registration are audited. The owner account is protected and the last active administrator cannot be removed.
 
-- Run `node --check` on all Worker modules.
-- Run `node --test tests/identity.test.js tests/identity-security.test.js`.
-- Add browser-level tests for first registration, returning sign-in, owner bootstrap, duplicate display names, student/admin authorization, account suspension, and Research deletion.
-- Verify a student cannot delete a Research record by changing the request manually or calling the batch endpoint.
-- Verify admin revocation and suspension take effect on the next request, without waiting for a session token to expire.
-- Verify audit rows contain the actor and the pre-/post-action values.
-- Configure the Worker variables/secrets and deploy the Worker before deploying the Pages frontend.
-- Keep production on the previous release until all gates pass.
+## Known release blockers
 
-## Password authentication implementation status
+- The current account UI still offers the supplied preset avatar symbols for student registration. It does **not yet satisfy the gallery-only profile-picture requirement**. Correct this before calling the account/profile flow complete.
+- Browser-level end-to-end tests remain outstanding for registration, Google sign-in, password sign-in, recovery, administrator step-up/enrollment, role changes, suspension, deletion/ban and avatar workflows.
+- Durable Object integration tests remain outstanding for schema migration, persistent account records, rate limits, concurrent unique-name registration, recovery challenge consumption, and cross-device session revocation.
+- Configure and verify the Cloudflare variables/secrets in a non-production environment; test the exact Pages origin and Worker URL before rollout.
+- Back up the Durable Object data and test restore procedures before production migration.
 
-Implemented on this draft branch:
+## Session rollout note
 
-- Every new registration requires a Merdd account password and confirmation.
-- The initial owner registration additionally requires a distinct administrator password and confirmation. The backend rejects matching account/admin passwords and rejects administrator credentials on student registrations.
-- Passwords are hashed server-side using PBKDF2-SHA256 with 310,000 iterations, unique 128-bit salts and 256-bit derived keys. Plaintext passwords are not stored.
-- Account password sign-in resolves an existing account by its verified Google email; it cannot create or rebind an account.
-- Account and administrator password attempts have separate IP-based throttling windows.
-- Administrator authentication issues a signed 10-minute step-up token. All public administrator endpoints require that token and re-check the user's current role/state.
-- Public account objects and registration audit records omit password hashes and salts.
-- The registration UI contains account password fields, owner-only administrator password fields, and an email/password sign-in form.
-- CI now syntax-checks the Worker modules and account client. The latest run passed 22 tests with 0 failures: https://github.com/ndubuisidavidchigozie-code/MerddLabs/actions/runs/53286279207
+The current session verifier requires a credential-version claim. Sessions minted by earlier Worker versions do not contain that claim and will be rejected after this Worker is deployed. Users will need to sign in again after rollout. This is an intentional security invalidation; communicate it before deployment.
 
-Still outstanding before production:
+## Deployment order
 
-- Add password recovery/reset and safe credential-change flows.
-- Add password recovery/reset and safe credential-change flows.
-- Apply the account patch to the actual v10 release archive and test the full registration/sign-in/admin flows in a browser.
-- Run Cloudflare Durable Object integration tests, including migrations, rate limits, duplicate Google identity, password sign-in and immediate role revocation.
-- Configure and verify Worker secrets/variables and the Pages Worker URL.
-- Do not merge or deploy until all outstanding gates pass. Production remains unchanged.
-
+1. Complete the gallery-only avatar implementation and all browser/Worker integration tests.
+2. Configure variables and secrets on the non-production Worker.
+3. Deploy and test the Worker and Durable Object migration in the non-production environment.
+4. Apply the patch to the release archive and test the resulting PWA against that Worker.
+5. Back up production Durable Object data and review the session reauthentication notice.
+6. Only after explicit release approval, deploy Worker then Pages. Keep the PR draft and production unchanged until approval.
