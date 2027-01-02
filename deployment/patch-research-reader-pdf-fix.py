@@ -11,7 +11,7 @@ pdf = pdf_path.read_text(encoding="utf-8")
 # Open the reader immediately. Loading the rich document and version history must
 # not be prerequisites for displaying the reader shell.
 import re
-open_match = re.search(r"actions\\[['\\"]research-open['\\"]\\]\\s*=\\s*(?:async\\s+)?function\\s*\\(\\s*target\\s*\\)\\s*\\{", research)
+open_match = re.search(r"""actions\\[['"]research-open['"]\\]\\s*=\\s*(?:async\\s+)?function\\s*\\(\\s*target\\s*\\)\\s*\\{""", research)
 if not open_match:
     raise SystemExit("Could not locate the Research open action.")
 start = open_match.start()
