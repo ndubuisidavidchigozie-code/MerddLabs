@@ -170,3 +170,11 @@ test("expired administrator step-up tokens trigger reauthentication instead of f
   assert.ok(accountClient.includes("showAdminAuthenticationDialog()"));
   assert.ok(accountClient.includes("administrator_reauthentication_required"));
 });
+
+
+test("sessions are bound to the current server-side credential version", () => {
+  assert.ok(worker.includes("claims.cv = user.credentialVersion"));
+  assert.ok(worker.includes("claims.cv !== payload.user.credentialVersion"));
+  assert.ok(room.includes('ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 1'));
+  assert.ok(room.includes("credentialVersion: Number(row.credential_version || 1)"));
+});
