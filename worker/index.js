@@ -332,7 +332,7 @@ export default {
         const accountPasswordCredential = await hashAccountPassword(body.accountPassword);
         let adminPasswordCredential = null;
         if (identity.email === (typeof env.MERDD_OWNER_EMAIL === "string" ? env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "")) {
-          if (!validateAccountPassword(body.adminPassword) || body.adminPassword !== body.adminPasswordConfirm) {
+          if (!validateAccountPassword(body.adminPassword) || body.adminPassword !== body.adminPasswordConfirm || body.adminPassword === body.accountPassword) {
             return jsonResponse({ error: "invalid_administrator_password" }, 400, decision.allowOrigin);
           }
           adminPasswordCredential = await hashAccountPassword(body.adminPassword);
@@ -387,8 +387,9 @@ export default {
       try {
         const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 2048)));
         if (typeof body.password !== "string" || body.password.length > 128) return jsonResponse({ error: "invalid_credentials" }, 401, decision.allowOrigin);
+        const ipHash = await hashClientIp(request, env);
         const response = await roomRequest(env, "/internal/identity/verify-admin-password", {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
           body: JSON.stringify({ userId: user.id, password: body.password })
         });
         if (!response.ok) return jsonResponse({ error: "invalid_credentials" }, response.status, decision.allowOrigin);
