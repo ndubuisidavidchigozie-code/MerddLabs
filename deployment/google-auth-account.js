@@ -306,11 +306,35 @@
         body:JSON.stringify({password:adminPassword})
       }).then(async function (response) {
         var payload = null; try { payload = await response.json(); } catch (error) {}
+        if (response.status === 409 && payload && payload.error === 'administrator_password_not_set') {
+          var accountPassword = window.prompt('You were recently promoted to administrator. Enter your current Merdd account password to create a separate administrator password.');
+          if (accountPassword === null) return;
+          var newAdminPassword = window.prompt('Create a separate administrator password (at least 12 characters).');
+          if (newAdminPassword === null) return;
+          var confirmAdminPassword = window.prompt('Confirm the new administrator password.');
+          if (confirmAdminPassword === null) return;
+          if (newAdminPassword.length < 12 || newAdminPassword.length > 128 || newAdminPassword !== confirmAdminPassword || newAdminPassword === accountPassword) {
+            throw new Error('invalid_administrator_password');
+          }
+          var enrollmentResponse = await window.fetch(endpoint + '/api/admin/enroll-password', {
+            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
+            body:JSON.stringify({accountPassword:accountPassword,adminPassword:newAdminPassword})
+          });
+          var enrollmentPayload = null; try { enrollmentPayload = await enrollmentResponse.json(); } catch (error) {}
+          if (!enrollmentResponse.ok) throw new Error(enrollmentPayload && enrollmentPayload.error || 'administrator_password_enrollment_failed');
+          response = await window.fetch(endpoint + '/api/admin/authenticate', {
+            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
+            body:JSON.stringify({password:newAdminPassword})
+          });
+          payload = null; try { payload = await response.json(); } catch (error) {}
+        }
         if (!response.ok) throw new Error(payload && payload.error || 'administrator_authentication_failed');
         adminToken = payload.token || '';
         adminTokenExpiresAt = Number(payload.expiresAt || 0) * 1000;
         showAdminPanel();
-      }).catch(function () { window.alert('Administrator password was not accepted.'); });
+      }).catch(function () { window.alert('Administrator authentication or password setup was not completed.'); });
       return;
     }
     addStyles();
