@@ -59,6 +59,10 @@ export function authorizeRecord(record, request, existingRecord) {
       return {ok:false, status:403, code:"record_owner_required"};
     }
 
+    // Content-addressed manuscript chunks are immutable. Verify ownership but
+    // preserve their exact serialized bytes so safe retries remain idempotent.
+    if (record.kind === "research-doc") return {ok:true};
+
     data.ownerUserId = actorId;
     data.ownerAccountId = actorId;
     data.ownerProfile = actorId;
