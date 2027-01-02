@@ -362,8 +362,9 @@ export default {
       } catch (error) {
         if (error instanceof IdentityError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
-        console.error("merdd_auth_google_failure", { stage: authStage, errorName: error && error.name ? String(error.name).slice(0, 64) : "UnknownError" });
-        return jsonResponse({ error: "authentication_unavailable", diagnostic: authStage }, 503, decision.allowOrigin);
+        const diagnostic = error && typeof error.authDiagnostic === "string" ? error.authDiagnostic : authStage;
+        console.error("merdd_auth_google_failure", { stage: diagnostic, errorName: error && error.name ? String(error.name).slice(0, 64) : "UnknownError" });
+        return jsonResponse({ error: "authentication_unavailable", diagnostic }, 503, decision.allowOrigin);
       }
     }
 
