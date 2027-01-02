@@ -74,7 +74,7 @@
       .account-admin-close{float:right;border:0;background:transparent;color:#cbd5e1;font-size:1.3rem;cursor:pointer}
       .account-admin-note{color:#94a3b8;font-size:.78rem;line-height:1.5}
       .account-admin-file{display:none}
-      @media(max-width:480px){.account-admin-user{align-items:flex-start;flex-wrap:wrap}.account-admin-user-actions{width:100%;padding-left:53px}.account-admin-user-actions button{flex:1}}
+      @media(max-width:480px){.topbar{flex-wrap:wrap;gap:8px}.topbar .brand-button{flex:1 1 100%;min-width:0}.topbar .brand-copy{min-width:0}.topbar .account-admin-open{flex:0 0 auto;min-width:0;max-width:100%}.account-admin-user{align-items:flex-start;flex-wrap:wrap}.account-admin-user-actions{width:100%;padding-left:53px}.account-admin-user-actions button{flex:1}}
       @media(max-width:390px){.account-avatar-grid{gap:5px}.account-avatar-option{font-size:.58rem}.account-avatar-art{width:38px;height:38px}}
     `;
     document.head.appendChild(style);
@@ -397,6 +397,9 @@
   }
   function mountAdminButton() {
     if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
+    // A restored session can mount the admin control without showing an account screen first.
+    // Install its sizing rules before inserting the uploaded image into the top bar.
+    addStyles();
     var topbar = document.querySelector('.topbar');
     if (!topbar || document.getElementById('merdd-admin-open')) return;
     var button = document.createElement('button');
