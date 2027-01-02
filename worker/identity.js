@@ -11,7 +11,7 @@ export const AVATAR_IDS = Object.freeze([
 ]);
 
 const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 let cachedGoogleKeys = null;
 let googleKeysExpireAt = 0;
@@ -22,9 +22,9 @@ export function normalizeEmail(value) {
 
 export function validateDisplayName(value) {
   if (typeof value !== "string") return null;
-  const name = value.normalize("NFKC").trim().replace(/\\s+/g, " ");
+  const name = value.normalize("NFKC").trim().replace(/\s+/g, " ");
   if (name.length < 2 || name.length > 32) return null;
-  if (!/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'’-]*$/u.test(name)) return null;
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ._'’-]*$/u.test(name)) return null;
   return name;
 }
 
