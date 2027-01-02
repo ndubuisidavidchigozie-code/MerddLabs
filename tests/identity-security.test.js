@@ -323,3 +323,10 @@ test("administrator panel exposes permanent account ban and published-paper dele
   assert.ok(recordPermissions.includes('Tombstones intentionally contain no data payload'));
   assert.ok(room.includes('PAPER_DELETED'));
 });
+
+
+test("suspension and banning cannot remove the final active administrator", () => {
+  assert.ok(room.includes('["DELETE_AND_BAN","SUSPEND_ACCOUNT"].includes(action)'));
+  assert.ok(room.includes("last_active_administrator"));
+  assert.ok(room.includes('target.role === "ADMINISTRATOR" && target.state === "ACTIVE"'));
+});
