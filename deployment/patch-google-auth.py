@@ -137,7 +137,15 @@ profiles.write_text(s, encoding="utf-8")
 index = public / "index.html"
 s = index.read_text(encoding="utf-8")
 if './modules/account.js' not in s:
-    s = s.replace('<script defer src="./modules/access.js"></script>', '<script defer src="./modules/access.js"></script>\n  <script defer src="./modules/account.js"></script>')
+    s = s.replace('<script defer src="./modules/access.js"></script>', '<script defer src="./modules/access.js"></script>\n  <script defer src="./modules/account.js?v=auth-diagnostic-20270102-2"></script>')
+else:
+    # Force mobile PWAs to fetch the corrected auth client instead of reusing a
+    # stale cached module from an earlier staging build.
+    s = re.sub(
+        r'<script defer src="./modules/account.js(?:\\?[^"]*)?"></script>',
+        '<script defer src="./modules/account.js?v=auth-diagnostic-20270102-2"></script>',
+        s,
+    )
 s = s.replace('<button class="logout-button profile-switch-button" type="button" data-action="profile-switch" aria-label="Switch workspace profile">Switch profile</button>', '')
 index.write_text(s, encoding="utf-8")
 
