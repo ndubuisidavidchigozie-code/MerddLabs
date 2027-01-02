@@ -150,7 +150,10 @@
           unknown_google_signing_key:'Google sign-in key could not be verified. Try again.',
           authentication_unavailable:'The account service encountered an internal authentication error. Try again later.'
         };
-        showError(messages[result.payload && result.payload.error] || 'Sign-in failed. Check your connection and try again.');
+        var diagnostic = result.payload && result.payload.diagnostic;
+        var message = messages[result.payload && result.payload.error] || 'Sign-in failed. Check your connection and try again.';
+        if (diagnostic && /^[a-z_]{3,40}$/.test(diagnostic)) message += ' (Diagnostic: ' + diagnostic + ')';
+        showError(message);
         return;
       }
       saveSession(result.payload);
