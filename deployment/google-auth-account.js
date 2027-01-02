@@ -58,7 +58,7 @@
       .account-error{color:#fca5a5;font-size:.82rem;min-height:1.2em}
       .account-email{font-size:.82rem;color:#9bb0c9;overflow-wrap:anywhere}
       .account-admin-open{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.12);color:#dbeafe;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer}
-      .account-admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;border:1px solid rgba(125,211,252,.4);background:#0a0e17}
+      .account-admin-avatar{display:block!important;width:42px!important;height:42px!important;min-width:42px!important;max-width:42px!important;min-height:42px!important;max-height:42px!important;aspect-ratio:1/1;box-sizing:border-box;flex:0 0 42px;border-radius:50%;object-fit:cover;object-position:center;overflow:hidden;border:1px solid rgba(125,211,252,.4);background:#0a0e17}.account-admin-open .account-admin-avatar{width:32px!important;height:32px!important;min-width:32px!important;max-width:32px!important;min-height:32px!important;max-height:32px!important;flex:0 0 32px}
       .account-admin-panel{width:min(100%,760px);max-height:min(94dvh,920px);overflow:auto}
       .account-admin-toolbar{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}
       .account-admin-list{display:grid;gap:10px;margin-top:14px}
@@ -500,7 +500,7 @@
       '<button type="button" class="account-admin-close" id="merdd-admin-close" aria-label="Close administration">×</button>' +
       '<p class="eyebrow">MERDD CONTROL</p><h1>Administration</h1>' +
       '<p class="account-admin-note">Manage registered accounts. Deleting an account and banning its verified Google email and account ID prevents that identity from registering again.</p>' +
-      '<div class="account-admin-toolbar"><button type="button" id="merdd-admin-refresh">Refresh accounts</button><button type="button" id="merdd-admin-upload">Upload my profile picture</button><input class="account-admin-file" id="merdd-admin-file" type="file" accept="image/png,image/jpeg,image/webp"></div>' +
+      '<div class="account-admin-toolbar"><button type="button" id="merdd-admin-refresh">Refresh accounts</button><button type="button" id="merdd-admin-upload">Upload my profile picture</button><button type="button" id="merdd-admin-remove-avatar" class="account-admin-danger">Remove picture</button><input class="account-admin-file" id="merdd-admin-file" type="file" accept="image/png,image/jpeg,image/webp"></div>' +
       '<form id="merdd-admin-block-form" class="account-admin-toolbar"><input id="merdd-admin-block-email" type="email" autocomplete="off" required maxlength="254" placeholder="Google email to block" aria-label="Google email to block"><button type="submit" class="account-admin-danger">Block email</button></form>' +
       '<p id="merdd-admin-error" class="account-error" role="alert"></p><h2>Registered accounts</h2><div id="merdd-admin-users" class="account-admin-list">Loading accounts…</div>' +
       '<h2 style="margin-top:24px">Blocked identities</h2><div id="merdd-admin-blocked" class="account-admin-list">Loading blocked identities…</div>' +
@@ -511,6 +511,9 @@
     document.getElementById('merdd-admin-close').addEventListener('click', function () { adminToken = ''; adminTokenExpiresAt = 0; screen.remove(); });
     document.getElementById('merdd-admin-refresh').addEventListener('click', loadAdminData);
     document.getElementById('merdd-admin-upload').addEventListener('click', function () { document.getElementById('merdd-admin-file').click(); });
+    var removeAvatarButton = document.getElementById('merdd-admin-remove-avatar');
+    removeAvatarButton.disabled = !activeUser.avatarData;
+    removeAvatarButton.addEventListener('click', handleAdminImageRemove);
     document.getElementById('merdd-admin-file').addEventListener('change', handleAdminImageUpload);
     document.getElementById('merdd-admin-block-form').addEventListener('submit', handleBlockEmail);
     loadAdminData();
@@ -596,6 +599,23 @@
     api('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:action,targetUserId:id,reason:'Removed by Merdd administrator'})})
       .then(function () { adminError(action === 'DELETE_AND_BAN' ? 'Account deleted and identity permanently blocked.' : 'Account updated.'); loadAdminData(); })
       .catch(function (error) { adminError(error.message === 'last_active_administrator' ? 'This is the last active administrator and cannot be removed.' : error.message === 'owner_account_protected' ? 'The owner account is protected.' : 'The account action failed. Refresh and try again.'); actionButton.disabled = false; });
+  }
+  function handleAdminImageRemove() {
+    if (!activeUser || !activeUser.avatarData) return;
+    if (!window.confirm('Remove your uploaded profile picture and restore your selected preset avatar?')) return;
+    var button = document.getElementById('merdd-admin-remove-avatar');
+    if (button) button.disabled = true;
+    api('/api/admin/avatar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({avatarData:''})})
+      .then(function (result) {
+        activeUser = result.user; storageWrite(USER_KEY,JSON.stringify(activeUser));
+        var adminButton = document.getElementById('merdd-admin-open');
+        if (adminButton) adminButton.innerHTML = avatarMarkup(activeUser,true) + '<span>Admin</span>';
+        adminError('Uploaded picture removed. Your preset avatar is restored.');
+        if (button) button.disabled = true;
+      }).catch(function () {
+        adminError('The profile picture could not be removed. Check your connection and try again.');
+        if (button) button.disabled = false;
+      });
   }
   function handleAdminImageUpload(event) {
     var file = event.target.files && event.target.files[0]; event.target.value = '';
