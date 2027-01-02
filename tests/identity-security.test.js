@@ -49,6 +49,13 @@ test("the owner account cannot be demoted or deleted and the last active adminis
   assert.ok(room.includes("last_active_administrator"));
 });
 
+test("paper deletion requires a short-lived administrator step-up token at the public Worker boundary", () => {
+  assert.ok(worker.includes("function containsResearchDeletion(value, depth = 0)"));
+  assert.ok(worker.includes("if (containsResearchDeletion(parsedBody))"));
+  assert.ok(worker.includes("const administrator = await currentAdminUser(env, token)"));
+  assert.ok(worker.includes('error: "administrator_required"'));
+});
+
 test("Research deletion requires administrator role at the storage boundary and creates an audit record", () => {
   assert.ok(room.includes("function assertRecordPermission(record, request, existingRecord)"));
   assert.ok(recordPermissions.includes('actorRole === "ADMINISTRATOR"'));
