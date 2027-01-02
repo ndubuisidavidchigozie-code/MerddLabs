@@ -70,6 +70,13 @@ export async function hashAccountPassword(password) {
     const error = new Error("password_hash_operation_failed");
     error.name = cause && cause.name ? cause.name : "PasswordHashError";
     error.authDiagnostic = stage;
+    // Keep diagnostics limited to runtime crypto errors; never log password or salt data.
+    if (cause && cause.name === "NotSupportedError" && typeof cause.message === "string") {
+      error.authCauseMessage = cause.message.slice(0, 160);
+    }
+    if (cause && typeof cause.code === "string") {
+      error.authCauseCode = cause.code.slice(0, 64);
+    }
     throw error;
   }
 }
