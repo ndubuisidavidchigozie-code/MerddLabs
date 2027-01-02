@@ -220,3 +220,130 @@ if "api.crossref.org" in _finder_source or "External scholarly metadata" in _fin
     raise SystemExit("Merdd local-only research search: external scholarly search code remains")
 _finder_path.write_text(_finder_source, encoding="utf-8")
 print("Disabled all external scholarly search and citation-import paths; Merdd Research now searches only records stored in Merdd.")
+
+
+# Separate the published-paper catalogue from the authoring workspace.
+# The Research tab remains the writing/draft workspace; Emry opens the published library.
+from pathlib import Path as _Path2
+import re as _re2, sys as _sys2
+_root2 = _Path2(_sys2.argv[1]).resolve()
+_research2 = _root2 / "modules" / "research.js"
+_rs = _research2.read_text(encoding="utf-8")
+_rs, _count = _re2.subn(
+    r"return '<div class=\"research-page\"><div class=\"page-heading\">.*?</div>' \+ renderRecovery\(\) \+ renderReader\(\) \+ renderDiscovery\(\) \+ renderEditorComplete\(\) \+ renderManager\(\) \+ renderPublishedNotes\(\) \+ '<section class=\"section-block small-note\" aria-label=\"Research guidance\">.*?</section></div>';",
+    "return '<div class=\"research-page\"><div class=\"page-heading\"><p class=\"eyebrow\">RESEARCH WORKSPACE</p><h1>Research</h1><p class=\"muted\">Write and manage your research documents. Published papers are available through Emry.</p></div>' + renderRecovery() + renderReader() + renderEditorComplete() + renderManager() + '</div>';",
+    _rs, count=1, flags=_re2.S
+)
+if _count != 1:
+    raise SystemExit("Research workspace split failed: view template not found")
+_research2.write_text(_rs, encoding="utf-8")
+
+# Replace Emry's former topic-evidence form with a Google-Scholar-inspired,
+# Merdd-only catalogue of published papers. Drafts and metadata-only records stay out.
+_finder2 = _root2 / "modules" / "research-finder.js"
+_fs = _finder2.read_text(encoding="utf-8")
+_fs = _fs.replace("  M._finderTopic = '';", "  M._finderTopic = '';\n  M._emryLibraryQuery = M._emryLibraryQuery || '';\n  M._emryLibrarySubject = M._emryLibrarySubject || 'All subjects';", 1)
+_start = _fs.index("  M.views.ai = function () {")
+_end = _fs.index("\n\n  submits['finder-search']", _start)
+_new_view = r"""
+  function publishedPapers() {
+    var publication = M.ResearchPublication;
+    if (!publication || typeof publication.listPublished !== 'function') return [];
+    var papers = publication.listPublished();
+    if (!Array.isArray(papers)) return [];
+    var query = text(M._emryLibraryQuery).trim().toLowerCase();
+    var subject = text(M._emryLibrarySubject || 'All subjects');
+    return papers.filter(function (paper) {
+      if (!paper || paper.deleted || !publication.isPublished(paper)) return false;
+      var tags = Array.isArray(paper.tags) ? paper.tags : [];
+      var haystack = [paper.title,paper.subtitle,paper.abstract,paper.content,paper.keywords,paper.folder,tags.join(' ')].join(' ').toLowerCase();
+      return (!query || haystack.indexOf(query) >= 0) && (subject === 'All subjects' || tags.indexOf(subject) >= 0);
+    }).sort(function (a,b) {
+      var ap = a.publication || {}, bp = b.publication || {};
+      return text(bp.publishedAt || b.publishedAt || b.updatedAt).localeCompare(text(ap.publishedAt || a.publishedAt || a.updatedAt));
+    });
+  }
+  function paperDate(paper) {
+    var publication = paper.publication || {}, stamp = publication.publishedAt || paper.publishedAt || paper.updatedAt;
+    if (!stamp) return 'Publication date not recorded';
+    var date = new Date(stamp);
+    return isNaN(date.getTime()) ? 'Publication date not recorded' : date.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+  }
+  function renderPaperCard(paper) {
+    var tags = Array.isArray(paper.tags) ? paper.tags : [];
+    var abstract = text(paper.abstract || '').trim();
+    var content = text(paper.content || '').trim();
+    var preview = abstract || content;
+    if (preview.length > 300) preview = preview.slice(0,300).replace(/\s+\S*$/,'') + '…';
+    var author = text(paper.publication && paper.publication.author || paper.author || '').trim();
+    return '<article class="emry-paper-result"><div class="emry-paper-meta"><span>' + escape(paperDate(paper)) + '</span>' + (author ? '<span>' + escape(author) + '</span>' : '') + '</div><h2>' + escape(paper.title || 'Untitled paper') + '</h2>' + (preview ? '<p class="emry-paper-abstract">' + escape(preview) + '</p>' : '') + '<div class="emry-paper-tags">' + tags.map(function(tag){return '<span>' + escape(tag) + '</span>';}).join('') + '</div><button type="button" class="emry-paper-open" data-action="research-open" data-id="' + escape(paper.id) + '">Read paper <span aria-hidden="true">→</span></button></article>';
+  }
+  function renderEmryLibrary() {
+    var papers = publishedPapers();
+    var subjects = ['All subjects','Physics','Chemistry','Biology','Mathematics','Further Mathematics','Technology','Tech & Coding','Astronomy','Geography','Agriculture','AI'];
+    var filterMarkup = subjects.map(function(subject) {
+      var count = subject === 'All subjects' ? M.ResearchPublication.listPublished().length : M.ResearchPublication.listPublished().filter(function(paper){return Array.isArray(paper.tags) && paper.tags.indexOf(subject) >= 0;}).length;
+      return '<button type="button" class="emry-subject-filter' + (M._emryLibrarySubject === subject ? ' is-active' : '') + '" data-action="emry-subject" data-subject="' + escape(subject) + '" aria-pressed="' + (M._emryLibrarySubject === subject ? 'true' : 'false') + '"><span>' + escape(subject) + '</span><span class="emry-subject-count">' + count + '</span></button>';
+    }).join('');
+    var cards = papers.map(renderPaperCard).join('');
+    return '<div class="emry-library-page"><header class="emry-library-heading"><div><p class="eyebrow">MERDD · PUBLISHED RESEARCH</p><h1>Research library</h1><p class="muted">Published papers stored directly in Merdd.</p></div><span class="emry-library-total">' + papers.length + ' papers</span></header><label class="emry-library-search-label" for="emry-library-search">Search published papers</label><input id="emry-library-search" class="field emry-library-search" type="search" maxlength="180" data-input="emry-library-search" value="' + escape(M._emryLibraryQuery) + '" placeholder="Search papers, topics or keywords"><div class="emry-library-layout"><aside class="emry-subject-sidebar" aria-label="Filter papers by subject"><h2>Subjects</h2>' + filterMarkup + '</aside><section class="emry-paper-feed" aria-live="polite"><div class="emry-paper-feed-heading"><h2>' + (M._emryLibrarySubject === 'All subjects' ? 'Recently published' : escape(M._emryLibrarySubject)) + '</h2><span>Newest first</span></div>' + (cards || '<div class="emry-paper-empty">No published Merdd papers match this search. Try another subject or search term.</div>') + '</section></div></div>';
+  }
+  M.views.ai = function () { return renderEmryLibrary(); };
+  inputs['emry-library-search'] = function (target) { M._emryLibraryQuery = target.value; var page = document.querySelector('.emry-library-page'); if (page) page.outerHTML = renderEmryLibrary(); };
+  actions['emry-subject'] = function (target) { M._emryLibrarySubject = target.getAttribute('data-subject') || 'All subjects'; M.navigate('ai'); };
+"""
+_fs = _fs.slice(0, _start) + _new_view + _fs.slice(_end)
+_finder2.write_text(_fs, encoding="utf-8")
+
+# Compact anchored menu: a bounded popover, never a full-screen sheet on phones.
+_css2 = _root2 / "styles.css"
+_css_text = _css2.read_text(encoding="utf-8")
+_css_text += r"""
+/* Compact feature-menu popover */
+.feature-menu{position:fixed!important;top:calc(env(safe-area-inset-top) + 62px)!important;right:10px!important;left:auto!important;width:min(340px,calc(100vw - 20px))!important;max-width:340px!important;max-height:min(58dvh,520px)!important;min-height:0!important;padding:12px!important;border-radius:15px!important;overflow-y:auto!important;overscroll-behavior:contain;box-shadow:0 18px 48px rgba(0,0,0,.52)!important}
+.feature-menu-heading{padding-bottom:9px!important}.feature-menu-heading h2{font-size:.96rem!important}.feature-menu-close{width:32px!important;height:32px!important}
+.feature-menu-groups{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;padding-top:10px!important}
+.feature-menu-group h3{margin-bottom:5px!important;font-size:.66rem!important}
+.feature-menu-links{gap:2px!important}.feature-menu-links button{min-height:32px!important;padding:6px 7px!important;border-radius:7px!important;font-size:.72rem!important;line-height:1.25!important}
+@media(max-width:560px){.feature-menu{top:calc(env(safe-area-inset-top) + 58px)!important;right:8px!important;left:auto!important;width:min(330px,calc(100vw - 16px))!important;max-height:58dvh!important}.feature-menu-groups{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important}.feature-menu-links{grid-template-columns:1fr!important}.feature-menu-links button{min-height:30px!important;font-size:.7rem!important}}
+"""
+_css2.write_text(_css_text, encoding="utf-8")
+
+# Google Scholar-inspired paper index: subject rail at left on desktop, compact filter
+# disclosure on narrow screens, with readable paper rows and newest-first ordering.
+_research_css2 = _root2 / "research.css"
+_rc = _research_css2.read_text(encoding="utf-8")
+_rc += r"""
+.emry-library-page{max-width:1120px;margin:0 auto;padding:clamp(12px,2.5vw,24px) 0 30px}
+.emry-library-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:0 0 22px;padding-bottom:16px;border-bottom:1px solid rgba(148,163,184,.18)}
+.emry-library-heading h1{margin:0;font-size:clamp(1.55rem,4vw,2.15rem);letter-spacing:-.035em}
+.emry-library-heading .muted{margin:6px 0 0}.emry-library-total{flex:0 0 auto;padding:6px 10px;border:1px solid rgba(34,211,238,.2);border-radius:999px;color:#9edff0;background:rgba(34,211,238,.06);font-size:.72rem}
+.emry-library-search-label{display:block;margin:0 0 7px;color:#9aaac0;font-size:.76rem;font-weight:650}
+.emry-library-search{width:100%;min-height:48px!important;padding:12px 15px!important;border-radius:12px!important;border:1px solid rgba(125,160,190,.28)!important;background:#101a2b!important;color:#edf5ff!important;font-size:.94rem!important}
+.emry-library-layout{display:grid;grid-template-columns:205px minmax(0,1fr);gap:24px;margin-top:22px;align-items:start}
+.emry-subject-sidebar{position:sticky;top:14px;padding:14px 12px;border:1px solid rgba(148,163,184,.16);border-radius:13px;background:rgba(13,19,34,.78)}
+.emry-subject-sidebar h2{margin:0 0 10px;padding:0 5px;color:#dbeafe;font-size:.85rem}
+.emry-subject-filter{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:7px 8px;border:1px solid transparent;border-radius:8px;background:transparent;color:#aebbd0;text-align:left;font:inherit;font-size:.76rem;cursor:pointer}
+.emry-subject-filter:hover{background:rgba(148,163,184,.07);color:#f1f5f9}
+.emry-subject-filter.is-active{border-color:rgba(34,211,238,.22);background:rgba(34,211,238,.09);color:#67e8f9}
+.emry-subject-count{flex:0 0 auto;color:#73849d;font-size:.68rem;font-variant-numeric:tabular-nums}
+.emry-paper-feed{min-width:0}.emry-paper-feed-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 5px;padding:0 0 10px;border-bottom:1px solid rgba(148,163,184,.18)}
+.emry-paper-feed-heading h2{margin:0;font-size:1rem}.emry-paper-feed-heading>span{color:#8d9bb0;font-size:.7rem}
+.emry-paper-result{padding:17px 2px 16px;border-bottom:1px solid rgba(148,163,184,.17)}
+.emry-paper-meta{display:flex;flex-wrap:wrap;gap:5px 13px;margin-bottom:6px;color:#8393aa;font-size:.7rem}
+.emry-paper-result h2{margin:0 0 7px;color:#9ed8ff;font-size:1rem;font-weight:650;line-height:1.4;letter-spacing:-.012em}
+.emry-paper-abstract{margin:0;color:#c0cada;font-size:.81rem;line-height:1.65}
+.emry-paper-tags{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 11px}
+.emry-paper-tags span{padding:3px 7px;border:1px solid rgba(34,211,238,.15);border-radius:5px;background:rgba(34,211,238,.055);color:#8bd8e8;font-size:.66rem}
+.emry-paper-open{padding:0;border:0;background:none;color:#60c9f4;font:inherit;font-size:.76rem;font-weight:650;cursor:pointer}
+.emry-paper-open span{padding-left:3px}.emry-paper-empty{padding:28px 12px;border:1px dashed rgba(148,163,184,.22);border-radius:12px;color:#9ba9bc;text-align:center;font-size:.82rem}
+@media(max-width:650px){.emry-library-page{padding:8px 0 24px}.emry-library-heading{align-items:flex-start;margin-bottom:15px}.emry-library-layout{grid-template-columns:minmax(0,1fr);gap:13px;margin-top:15px}.emry-subject-sidebar{position:static;padding:10px}.emry-subject-sidebar h2{margin:0 0 7px}.emry-subject-filter{display:inline-flex;width:auto;min-height:32px;margin:2px;padding:5px 8px;border:1px solid rgba(148,163,184,.13);font-size:.7rem}.emry-subject-count{margin-left:4px}.emry-paper-result{padding:14px 1px}.emry-paper-result h2{font-size:.94rem}.emry-paper-abstract{font-size:.78rem}}
+"""
+_research_css2.write_text(_rc, encoding="utf-8")
+
+# Structural guards: Emry only reads the published Merdd index; no public metadata UI remains.
+if "renderDiscovery() + renderEditorComplete()" in _rs or "renderPublishedNotes()" in _rs[_rs.index("M.views.research = function"): _rs.index("M.afterRender.research")]:
+    raise SystemExit("Published feed or external discovery remains in Research workspace")
+if "M.ResearchPublication.listPublished()" not in _fs or "Search scholarly metadata" in _rs:
+    raise SystemExit("Emry published-only catalogue or external-search removal guard failed")
+print("Separated the Research workspace from Emry's published-paper library and compacted the menu.")
