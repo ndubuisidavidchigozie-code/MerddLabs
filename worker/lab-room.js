@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import { hashAccountPassword, validateAccountPassword, verifyAccountPassword } from "./password.js";
+import { authorizeRecord } from "./record-permissions.js";
 
 const MAX_RECORD_BYTES = 128 * 1024;
 const MAX_REQUEST_BYTES = MAX_RECORD_BYTES + 1024;
@@ -18,6 +20,41 @@ const MAX_ACCESS_ATTEMPTS = 5;
 const ALLOWED_KINDS = new Set(["research", "research-doc"]);
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const BLOCKED_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function validPasswordCredential(value) {
+  if (!value || typeof value.salt !== "string" || typeof value.hash !== "string") return false;
+  if (value.algorithm === "SCRYPT") {
+    return value.cost === 32768 && value.blockSize === 8 && value.parallelization === 1;
+  }
+  return value.algorithm === "PBKDF2-SHA256"
+    && Number.isInteger(value.iterations) && value.iterations >= 1 && value.iterations <= 100000;
+}
+
+function credentialFromRow(row, prefix) {
+  const algorithm = row[`${prefix}_password_algorithm`] || "PBKDF2-SHA256";
+  if (algorithm === "SCRYPT") {
+    return {
+      salt: row[`${prefix}_password_salt`], hash: row[`${prefix}_password_hash`],
+      algorithm, cost: Number(row[`${prefix}_password_cost`]),
+      blockSize: Number(row[`${prefix}_password_block_size`]),
+      parallelization: Number(row[`${prefix}_password_parallelization`])
+    };
+  }
+  return {
+    salt: row[`${prefix}_password_salt`], hash: row[`${prefix}_password_hash`],
+    algorithm: "PBKDF2-SHA256", iterations: Number(row[`${prefix}_password_iterations`])
+  };
+}
+
+function credentialColumns(prefix, credential) {
+  return {
+    [`${prefix}_password_algorithm`]: credential.algorithm,
+    [`${prefix}_password_cost`]: credential.cost || 0,
+    [`${prefix}_password_block_size`]: credential.blockSize || 0,
+    [`${prefix}_password_parallelization`]: credential.parallelization || 0,
+    [`${prefix}_password_iterations`]: credential.iterations || 0
+  };
+}
 
 function jsonResponse(payload, status, extraHeaders = {}) {
   const headers = new Headers({
@@ -154,6 +191,10 @@ function validateRecordObject(record) {
 function parseAndValidateRecord(bytes) {
   return validateRecordObject(parseJsonBytes(bytes));
 }
+function assertRecordPermission(record, request, existingRecord) {
+  const result = authorizeRecord(record, request, existingRecord);
+  if (!result.ok) throw new RoomError(result.status, result.code);
+}
 
 function acceptedMessage(record, revision, updatedAt) {
   return {
@@ -164,6 +205,16 @@ function acceptedMessage(record, revision, updatedAt) {
     revision: Number(revision),
     updatedAt: Number(updatedAt),
   };
+}
+
+function constantTimeTextEqual(candidate, secret) {
+  if (typeof candidate !== "string" || typeof secret !== "string" || secret.length < 16) return false;
+  const length = Math.max(candidate.length, secret.length);
+  let difference = candidate.length ^ secret.length;
+  for (let i = 0; i < length; i += 1) {
+    difference |= (candidate.charCodeAt(i) || 0) ^ (secret.charCodeAt(i) || 0);
+  }
+  return difference === 0;
 }
 
 function safeClientHash(request) {
@@ -188,7 +239,16 @@ function makeOriginHeaders(request, env) {
   return headers;
 }
 
-export class LabRoom extends DurableObject {
+export function restoreExpiredSuspension(sql, row) {
+  if (!row || row.state !== "SUSPENDED") return row;
+  const until = Number(row.suspended_until || 0);
+  if (!until || until > Date.now()) return row;
+  const now = Date.now();
+  sql.exec("UPDATE merdd_users SET state='ACTIVE', suspended_until=0, updated_at=? WHERE id=? AND state='SUSPENDED' AND suspended_until<=?", now, row.id, now);
+  return sql.exec("SELECT * FROM merdd_users WHERE id=?", row.id).toArray()[0] || row;
+}
+
+class LabRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.env = env;
@@ -217,10 +277,71 @@ export class LabRoom extends DurableObject {
         attempts INTEGER NOT NULL
       )
     `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS merdd_users (
+        id TEXT PRIMARY KEY,
+        google_sub TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        display_name_key TEXT NOT NULL UNIQUE,
+        avatar_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('STUDENT','ADMINISTRATOR')),
+        state TEXT NOT NULL CHECK (state IN ('ACTIVE','SUSPENDED')),
+        is_owner INTEGER NOT NULL DEFAULT 0 CHECK (is_owner IN (0,1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS merdd_audit_log (
+        id TEXT PRIMARY KEY,
+        actor_user_id TEXT,
+        action TEXT NOT NULL,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        before_json TEXT,
+        after_json TEXT,
+        created_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_audit_created ON merdd_audit_log(created_at DESC)");
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS merdd_banned_identities (
+        email TEXT PRIMARY KEY COLLATE NOCASE,
+        google_sub TEXT,
+        reason TEXT NOT NULL DEFAULT '',
+        banned_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_banned_sub ON merdd_banned_identities(google_sub)");
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN avatar_data TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 1"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN suspended_until INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_algorithm TEXT NOT NULL DEFAULT 'PBKDF2-SHA256'"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_cost INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_block_size INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_parallelization INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_algorithm TEXT NOT NULL DEFAULT 'PBKDF2-SHA256'"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_cost INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_block_size INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_parallelization INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery_challenges (nonce_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER)");
+    this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_recovery_challenges_expiry ON recovery_challenges(expires_at)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS admin_password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/internal/identity/")) return this.handleIdentity(request, url);
     if (url.pathname === "/api/access-attempt") return this.handleAccessAttempt(request);
     if (url.pathname === "/api/live") return this.handleLive(request);
     if (url.pathname === "/api/records/batch") return this.handleBatch(request);
@@ -234,10 +355,21 @@ export class LabRoom extends DurableObject {
 
     try {
       const bytes = await readBoundedBody(request);
-      const { record, serialized, baseRevision } = parseAndValidateRecord(bytes);
+      const { record, baseRevision } = parseAndValidateRecord(bytes);
+      const previousRow = this.ctx.storage.sql.exec(
+        "SELECT json, revision, updated_at FROM records WHERE kind=? AND id=?",
+        record.kind,
+        record.id,
+      ).toArray()[0];
+      const previousRecord = previousRow ? JSON.parse(previousRow.json) : null;
+      assertRecordPermission(record, request, previousRecord);
+      const serialized = JSON.stringify(record);
       this.consumeWriteBudget(safeClientHash(request), 1);
-      const { accepted, changed } = this.storeRecord(record, serialized, baseRevision);
-      if (changed) this.broadcast(accepted);
+      const { accepted, changed } = this.storeRecord(record, serialized, baseRevision, previousRow);
+      if (changed) {
+        if (record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", record.id, previousRecord, record);
+        this.broadcast(accepted);
+      }
       return jsonResponse(accepted, 200);
     } catch (error) {
       if (error instanceof RoomError) {
@@ -248,15 +380,447 @@ export class LabRoom extends DurableObject {
     }
   }
 
+
+  // Internal-only account operations. The public Worker verifies Google tokens and signed sessions
+  // before forwarding these requests; this Durable Object is never exposed directly to browsers.
+  async handleIdentity(request, url) {
+    if (url.pathname === "/internal/identity/register" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 8192));
+        const identity = body && body.identity;
+        const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!identity || typeof identity.googleSub !== "string" || typeof identity.email !== "string"
+          || identity.emailVerified !== true || !emailPattern.test(identity.email)) throw new RoomError(400, "invalid_registration");
+        const email = identity.email.trim().toLowerCase();
+        const sql = this.ctx.storage.sql;
+        const blocked = sql.exec("SELECT email FROM merdd_banned_identities WHERE email = ? COLLATE NOCASE OR google_sub = ? LIMIT 1", email, identity.googleSub).toArray()[0];
+        if (blocked) throw new RoomError(403, "account_banned");
+        const existing = sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", identity.googleSub).toArray()[0];
+        if (existing) return jsonResponse({ error: "account_already_registered" }, 409);
+        const accountCredential = body.accountPasswordCredential;
+        const adminCredential = body.adminPasswordCredential;
+        const validCredential = validPasswordCredential;
+        if (!validCredential(accountCredential)) throw new RoomError(400, "account_password_required");
+        const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\s+/g, " ") : "";
+        const avatarId = body && body.avatarId;
+        const allowedAvatars = new Set(["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"]);
+        if (displayName.length < 2 || displayName.length > 32
+          || !/^[\p{L}\p{N}][\p{L}\p{N} ._'’-]*$/u.test(displayName)
+          || !allowedAvatars.has(avatarId)) throw new RoomError(400, "invalid_registration");
+        const byEmail = sql.exec("SELECT id FROM merdd_users WHERE email = ? COLLATE NOCASE", email).toArray()[0];
+        if (byEmail) throw new RoomError(409, "email_already_registered");
+        const ownerEmail = typeof this.env.MERDD_OWNER_EMAIL === "string" ? this.env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
+        const isOwner = !!ownerEmail && email === ownerEmail;
+        if (isOwner && !constantTimeTextEqual(body.bootstrapCode, this.env.MERDD_ADMIN_BOOTSTRAP_CODE)) {
+          throw new RoomError(403, "administrator_verification_required");
+        }
+        if (isOwner && !validCredential(adminCredential)) throw new RoomError(400, "administrator_password_required");
+        if (!isOwner && adminCredential) throw new RoomError(400, "administrator_credentials_not_allowed");
+        const nameKey = displayName.normalize("NFKC").toLocaleLowerCase("en");
+        if (sql.exec("SELECT id FROM merdd_users WHERE display_name_key = ?", nameKey).toArray()[0]) {
+          throw new RoomError(409, "display_name_taken");
+        }
+        const now = Date.now();
+        const user = {
+          id: crypto.randomUUID(), google_sub: identity.googleSub, email, display_name: displayName,
+          display_name_key: nameKey, avatar_id: avatarId,
+          role: isOwner ? "ADMINISTRATOR" : "STUDENT", state: "ACTIVE", is_owner: isOwner ? 1 : 0,
+          account_password_salt: accountCredential.salt, account_password_hash: accountCredential.hash,
+          ...credentialColumns("account", accountCredential),
+          admin_password_salt: isOwner ? adminCredential.salt : "",
+          admin_password_hash: isOwner ? adminCredential.hash : "",
+          ...credentialColumns("admin", isOwner ? adminCredential : { algorithm: "SCRYPT" }),
+          created_at: now, updated_at: now
+        };
+        sql.exec(`INSERT INTO merdd_users
+          (id,google_sub,email,display_name,display_name_key,avatar_id,role,state,is_owner,
+           account_password_salt,account_password_hash,account_password_iterations,account_password_algorithm,
+           account_password_cost,account_password_block_size,account_password_parallelization,
+           admin_password_salt,admin_password_hash,admin_password_iterations,admin_password_algorithm,
+           admin_password_cost,admin_password_block_size,admin_password_parallelization,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          user.id,user.google_sub,user.email,user.display_name,user.display_name_key,user.avatar_id,
+          user.role,user.state,user.is_owner,user.account_password_salt,user.account_password_hash,
+          user.account_password_iterations,user.account_password_algorithm,user.account_password_cost,
+          user.account_password_block_size,user.account_password_parallelization,
+          user.admin_password_salt,user.admin_password_hash,user.admin_password_iterations,
+          user.admin_password_algorithm,user.admin_password_cost,user.admin_password_block_size,
+          user.admin_password_parallelization,user.created_at,user.updated_at);
+        this.writeAudit(null, "ACCOUNT_REGISTERED", "USER", user.id, null, this.publicUser(user));
+        return jsonResponse({ ok: true, user: this.publicUser(user), existing: false }, 201);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        // Keep the database UNIQUE index authoritative even if a duplicate claim
+        // reaches the INSERT path; surface the same safe conflict as the pre-check.
+        if (error && /UNIQUE constraint failed: merdd_users\.display_name_key/i.test(String(error.message || error))) {
+          return jsonResponse({ error: "display_name_taken" }, 409);
+        }
+        return jsonResponse({ error: "identity_store_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/recovery-challenge" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 2048));
+        const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
+        if (!/^[a-f0-9]{64}$/.test(clientHash) || typeof body.email !== "string" || typeof body.nonceHash !== "string"
+          || !/^[A-Za-z0-9_-]{40,64}$/.test(body.nonceHash)) throw new RoomError(400, "invalid_request");
+        const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM recovery_challenges WHERE expires_at < ? OR consumed_at IS NOT NULL", now);
+        this.ctx.storage.sql.exec("DELETE FROM recovery_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM recovery_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
+        const attempts = sameWindow ? Number(prior.attempts) : 0;
+        if (attempts >= MAX_ACCESS_ATTEMPTS) {
+          const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(prior.window_started_at))) / 1000));
+          return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+        }
+        this.ctx.storage.sql.exec("INSERT INTO recovery_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts",
+          clientHash, sameWindow ? Number(prior.window_started_at) : now, attempts + 1);
+        const row = this.ctx.storage.sql.exec("SELECT id,email FROM merdd_users WHERE email=? COLLATE NOCASE AND state='ACTIVE'", body.email.trim().toLowerCase()).toArray()[0];
+        // Do not disclose whether the email exists. Unknown identities receive a harmless, unusable challenge.
+        if (row) {
+          this.ctx.storage.sql.exec("INSERT INTO recovery_challenges(nonce_hash,user_id,email,expires_at,consumed_at) VALUES(?,?,?,?,NULL)",
+            body.nonceHash, row.id, row.email, now + 10 * 60 * 1000);
+        }
+        return jsonResponse({ ok: true }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        return jsonResponse({ error: "recovery_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/reset-password" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 8192));
+        const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
+        if (!/^[a-f0-9]{64}$/.test(clientHash) || !body.identity
+          || typeof body.identity.googleSub !== "string" || typeof body.identity.email !== "string"
+          || !["ACCOUNT", "ADMINISTRATOR"].includes(body.credentialType)) throw new RoomError(400, "invalid_request");
+        if (!validateAccountPassword(body.newPassword)) throw new RoomError(400, "invalid_password");
+        const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM recovery_challenges WHERE expires_at < ? OR consumed_at IS NOT NULL", now);
+        const challenge = this.ctx.storage.sql.exec("SELECT * FROM recovery_challenges WHERE nonce_hash=?", body.nonceHash || "").toArray()[0];
+        if (!challenge || Number(challenge.expires_at) <= now) throw new RoomError(401, "recovery_challenge_expired");
+        const user = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", challenge.user_id).toArray()[0];
+        if (!user || user.state !== "ACTIVE" || user.email.toLowerCase() !== body.identity.email.trim().toLowerCase()
+          || user.email.toLowerCase() !== challenge.email.toLowerCase() || user.google_sub !== body.identity.googleSub) {
+          throw new RoomError(401, "google_identity_mismatch");
+        }
+        // Consume the challenge before checking any password. Failed attempts cannot reuse it.
+        const consumed = this.ctx.storage.sql.exec(
+          "UPDATE recovery_challenges SET consumed_at=? WHERE nonce_hash=? AND consumed_at IS NULL AND expires_at>?",
+          now, body.nonceHash, now
+        );
+        if (consumed.rowsWritten !== 1) throw new RoomError(409, "recovery_challenge_already_used");
+        if (body.credentialType === "ADMINISTRATOR") {
+          if (user.role !== "ADMINISTRATOR") throw new RoomError(403, "administrator_required");
+          const currentValid = await verifyAccountPassword(body.currentAccountPassword, credentialFromRow(user, "account"));
+          if (!currentValid) throw new RoomError(401, "current_account_password_required");
+          if (await verifyAccountPassword(body.newPassword, credentialFromRow(user, "account"))) {
+            throw new RoomError(400, "administrator_password_must_differ");
+          }
+        } else if (user.admin_password_hash && await verifyAccountPassword(body.newPassword, credentialFromRow(user, "admin"))) {
+          throw new RoomError(400, "account_password_must_differ");
+        }
+        // Expensive password hashing occurs only after a valid, single-use challenge and identity match.
+        const supplied = await hashAccountPassword(body.newPassword);
+        this.ctx.storage.transactionSync(() => {
+          if (body.credentialType === "ACCOUNT") {
+            this.ctx.storage.sql.exec("UPDATE merdd_users SET account_password_salt=?,account_password_hash=?,account_password_iterations=?,account_password_algorithm=?,account_password_cost=?,account_password_block_size=?,account_password_parallelization=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
+              supplied.salt, supplied.hash, supplied.iterations || 0, supplied.algorithm, supplied.cost || 0,
+              supplied.blockSize || 0, supplied.parallelization || 0, now, user.id);
+          } else {
+            this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,admin_password_algorithm=?,admin_password_cost=?,admin_password_block_size=?,admin_password_parallelization=?,credential_version=credential_version+1,updated_at=? WHERE id=?",
+              supplied.salt, supplied.hash, supplied.iterations || 0, supplied.algorithm, supplied.cost || 0,
+              supplied.blockSize || 0, supplied.parallelization || 0, now, user.id);
+          }
+          const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", user.id).toArray()[0];
+          this.writeAudit(user.id, body.credentialType === "ACCOUNT" ? "ACCOUNT_PASSWORD_RESET" : "ADMIN_PASSWORD_RESET",
+            "USER", user.id, { credentialVersion: Number(user.credential_version || 1) },
+            { credentialVersion: Number(updated.credential_version || 1), sessionsRevoked: true });
+          this.ctx.storage.sql.exec("DELETE FROM recovery_challenges WHERE user_id=?", user.id);
+        });
+        return jsonResponse({ ok: true, sessionsRevoked: true }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        return jsonResponse({ error: "password_reset_failed" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/password-login" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new RoomError(400, "invalid_request");
+        const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
+        if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
+        const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM password_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM password_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
+        const attempts = sameWindow ? Number(prior.attempts) : 0;
+        if (attempts >= MAX_ACCESS_ATTEMPTS) {
+          const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(prior.window_started_at))) / 1000));
+          return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+        }
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        let row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE email=? COLLATE NOCASE", email).toArray()[0];
+        row = restoreExpiredSuspension(this.ctx.storage.sql, row);
+        const credential = row && credentialFromRow(row, "account");
+        const valid = !!row && row.state === "ACTIVE" && !!row.account_password_hash && await verifyAccountPassword(body.password, credential);
+        this.ctx.storage.sql.exec("INSERT INTO password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
+        if (!valid) return jsonResponse({ error: "invalid_credentials" }, 401);
+        this.ctx.storage.sql.exec("DELETE FROM password_attempts WHERE client_hash=?", clientHash);
+        return jsonResponse({ ok: true, user: this.publicUser(row) }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status, error.headers);
+        return jsonResponse({ error: "authentication_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/enroll-admin-password" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new RoomError(400, "invalid_request");
+        const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
+        if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
+        const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM admin_password_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
+        const attempts = sameWindow ? Number(prior.attempts) : 0;
+        if (attempts >= MAX_ACCESS_ATTEMPTS) {
+          const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(prior.window_started_at))) / 1000));
+          return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+        }
+        const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
+        if (!row || row.state !== "ACTIVE" || row.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403);
+        if (row.admin_password_hash) return jsonResponse({ error: "administrator_password_already_set" }, 409);
+        const accountCredential = credentialFromRow(row, "account");
+        const accountValid = await verifyAccountPassword(body.accountPassword, accountCredential);
+        const newCredential = body.adminPasswordCredential;
+        const validNew = validPasswordCredential(newCredential);
+        this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, accountValid ? 0 : attempts + 1);
+        if (!accountValid) return jsonResponse({ error: "invalid_credentials" }, 401);
+        if (!validNew) throw new RoomError(400, "invalid_administrator_password");
+        this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,admin_password_algorithm=?,admin_password_cost=?,admin_password_block_size=?,admin_password_parallelization=?,updated_at=? WHERE id=? AND admin_password_hash=''", newCredential.salt, newCredential.hash, newCredential.iterations || 0, newCredential.algorithm, newCredential.cost || 0, newCredential.blockSize || 0, newCredential.parallelization || 0, now, row.id);
+        const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", row.id).toArray()[0];
+        if (!updated.admin_password_hash) return jsonResponse({ error: "administrator_password_already_set" }, 409);
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE client_hash=?", clientHash);
+        this.writeAudit(row.id, "ADMIN_PASSWORD_ENROLLED", "USER", row.id, null, this.publicUser(updated));
+        return jsonResponse({ ok: true }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status, error.headers);
+        return jsonResponse({ error: "identity_store_unavailable" }, 503);
+      }
+    }
+    if (url.pathname === "/internal/identity/verify-admin-password" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
+        if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
+        const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM admin_password_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
+        const attempts = sameWindow ? Number(prior.attempts) : 0;
+        if (attempts >= MAX_ACCESS_ATTEMPTS) {
+          const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(prior.window_started_at))) / 1000));
+          return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+        }
+        const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
+        if (row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !row.admin_password_hash) return jsonResponse({ error: "administrator_password_not_set" }, 409);
+        const valid = !!row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !!row.admin_password_hash
+          && await verifyAccountPassword(body.password, credentialFromRow(row, "admin"));
+        this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
+        if (!valid) return jsonResponse({ error: "invalid_credentials" }, 401);
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE client_hash=?", clientHash);
+        return jsonResponse({ ok: true }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        return jsonResponse({ error: "authentication_unavailable" }, 503);
+      }
+    }
+    if (url.pathname === "/internal/identity/by-sub" && request.method === "GET") {
+      const sub = url.searchParams.get("sub") || "";
+      let row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", sub).toArray()[0];
+      row = restoreExpiredSuspension(this.ctx.storage.sql, row);
+      if (!row) {
+        const blocked = this.ctx.storage.sql.exec("SELECT email FROM merdd_banned_identities WHERE google_sub = ?", sub).toArray()[0];
+        return blocked ? jsonResponse({ error: "account_banned" }, 403) : jsonResponse({ error: "account_not_found" }, 404);
+      }
+      if (row.state !== "ACTIVE") return jsonResponse({ error: "account_suspended" }, 403);
+      return jsonResponse({ user: this.publicUser(row, true) }, 200);
+    }
+
+    if (url.pathname === "/internal/identity/by-id" && request.method === "GET") {
+      const id = url.searchParams.get("id") || "";
+      let row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", id).toArray()[0];
+      row = restoreExpiredSuspension(this.ctx.storage.sql, row);
+      return row ? jsonResponse({ user: this.publicUser(row, true) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
+    }
+
+    if (url.pathname === "/internal/identity/admin" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 8192));
+        const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", body.actorUserId || "").toArray()[0];
+        if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
+        const target = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", body.targetUserId || "").toArray()[0];
+        if (!target) throw new RoomError(404, "account_not_found");
+        const action = body.action;
+        const allowed = new Set(["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME","DELETE_AND_BAN"]);
+        if (!allowed.has(action)) throw new RoomError(400, "invalid_admin_action");
+        if (target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"].includes(action)) throw new RoomError(403, "owner_account_protected");
+        if (["DELETE_AND_BAN","SUSPEND_ACCOUNT"].includes(action) && target.role === "ADMINISTRATOR" && target.state === "ACTIVE") {
+          const count = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM merdd_users WHERE role='ADMINISTRATOR' AND state='ACTIVE'").toArray()[0].n;
+          if (Number(count) <= 1) throw new RoomError(409, "last_active_administrator");
+        }
+        const before = this.publicUser(target, true);
+        const now = Date.now();
+        if (action === "PROMOTE_ADMIN") {
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET role='ADMINISTRATOR', updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "REVOKE_ADMIN") {
+          if (target.role === "ADMINISTRATOR") {
+            const count = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM merdd_users WHERE role='ADMINISTRATOR' AND state='ACTIVE'").toArray()[0].n;
+            if (Number(count) <= 1) throw new RoomError(409, "last_active_administrator");
+          }
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET role='STUDENT', updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "SUSPEND_ACCOUNT") {
+          const durationHours = Number(body.durationHours);
+          if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 8760) {
+            throw new RoomError(400, "invalid_suspension_duration");
+          }
+          const suspendedUntil = now + durationHours * 60 * 60 * 1000;
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='SUSPENDED', suspended_until=?, updated_at=? WHERE id=?", suspendedUntil, now, target.id);
+        } else if (action === "RESTORE_ACCOUNT") {
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET state='ACTIVE', suspended_until=0, updated_at=? WHERE id=?", now, target.id);
+        } else if (action === "CHANGE_AVATAR") {
+          const ids = ["knight","owl","eagle","star","bulb","crown","fox","mountain","telescope","phoenix","hourglass","rook","atom","lightning","chess-piece","infinity","wolf","gear","diamond","upward-arrow"];
+          if (!ids.includes(body.avatarId)) throw new RoomError(400, "invalid_avatar");
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_id=?, avatar_data=NULL, updated_at=? WHERE id=?", body.avatarId, now, target.id);
+        } else if (action === "CHANGE_DISPLAY_NAME") {
+          const name = typeof body.displayName === "string" ? body.displayName.trim().replace(/\s+/g, " ") : "";
+          if (name.length < 2 || name.length > 32 || !/^[\p{L}\p{N}][\p{L}\p{N} ._'’-]*$/u.test(name)) throw new RoomError(400, "invalid_display_name");
+          const key = name.normalize("NFKC").toLocaleLowerCase("en");
+          const duplicate = this.ctx.storage.sql.exec("SELECT id FROM merdd_users WHERE display_name_key=? AND id<>?", key, target.id).toArray()[0];
+          if (duplicate) throw new RoomError(409, "display_name_taken");
+          this.ctx.storage.sql.exec("UPDATE merdd_users SET display_name=?, display_name_key=?, updated_at=? WHERE id=?", name, key, now, target.id);
+        } else if (action === "DELETE_AND_BAN") {
+          const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 240) : "Access revoked by administrator";
+          this.ctx.storage.transactionSync(() => {
+            this.ctx.storage.sql.exec(
+              "INSERT INTO merdd_banned_identities (email,google_sub,reason,banned_by,created_at) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET google_sub=excluded.google_sub,reason=excluded.reason,banned_by=excluded.banned_by,created_at=excluded.created_at",
+              target.email, target.google_sub, reason, actor.id, now
+            );
+            this.writeAudit(actor.id, "ACCOUNT_DELETED_AND_BANNED", "USER", target.id, before, {
+              email: target.email, googleSub: target.google_sub, banned: true, reason
+            });
+            this.ctx.storage.sql.exec("DELETE FROM merdd_users WHERE id=?", target.id);
+          });
+          return jsonResponse({ ok: true, deleted: true, banned: true, email: target.email }, 200);
+        }
+        const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", target.id).toArray()[0];
+        this.writeAudit(actor.id, action, "USER", target.id, before, this.publicUser(updated));
+        return jsonResponse({ ok: true, user: this.publicUser(updated, true) }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
+        return jsonResponse({ error: "identity_store_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/list" && request.method === "GET") {
+      const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_users ORDER BY created_at ASC LIMIT 500").toArray();
+      const users = rows.map(row => this.publicUser(restoreExpiredSuspension(this.ctx.storage.sql, row)));
+      return jsonResponse({ users }, 200);
+    }
+    if (url.pathname === "/internal/identity/blocked" && request.method === "GET") {
+      const rows = this.ctx.storage.sql.exec("SELECT email,reason,banned_by,created_at FROM merdd_banned_identities ORDER BY created_at DESC LIMIT 500").toArray();
+      return jsonResponse({ blocked: rows.map(row => ({ email:row.email,reason:row.reason,bannedBy:row.banned_by,createdAt:Number(row.created_at) })) }, 200);
+    }
+    if (url.pathname === "/internal/identity/block-email" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.actorUserId || "").toArray()[0];
+        if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new RoomError(400, "invalid_email");
+        const ownerEmail = typeof this.env.MERDD_OWNER_EMAIL === "string" ? this.env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
+        if (email === ownerEmail) throw new RoomError(403, "owner_account_protected");
+        const existing = this.ctx.storage.sql.exec("SELECT id FROM merdd_users WHERE email=? COLLATE NOCASE", email).toArray()[0];
+        if (existing) throw new RoomError(409, "account_exists_use_delete_and_ban");
+        const reason = typeof body.reason === "string" ? body.reason.trim().slice(0,240) : "Blocked by administrator before registration";
+        const now = Date.now();
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.sql.exec(
+            "INSERT INTO merdd_banned_identities (email,google_sub,reason,banned_by,created_at) VALUES (?,NULL,?,?,?) ON CONFLICT(email) DO UPDATE SET reason=excluded.reason,banned_by=excluded.banned_by,created_at=excluded.created_at",
+            email,reason,actor.id,now
+          );
+          this.writeAudit(actor.id,"GOOGLE_EMAIL_BLOCKED","GOOGLE_IDENTITY",email,null,{email,banned:true,reason});
+        });
+        return jsonResponse({ok:true,email,banned:true},200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({error:error.code},error.status);
+        return jsonResponse({error:"identity_store_unavailable"},503);
+      }
+    }
+
+    if (url.pathname === "/internal/identity/avatar" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 600 * 1024));
+        const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.actorUserId || "").toArray()[0];
+        if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
+        const data = body.avatarData;
+        if (typeof data !== "string" || data.length > 512 * 1024 || (data !== "" && !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data))) throw new RoomError(400, "invalid_avatar_image");
+        const before = this.publicUser(actor, true);
+        this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_data=?, updated_at=? WHERE id=?", data, Date.now(), actor.id);
+        const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", actor.id).toArray()[0];
+        this.writeAudit(actor.id, data ? "ADMIN_PROFILE_IMAGE_UPDATED" : "ADMIN_PROFILE_IMAGE_REMOVED", "USER", actor.id, before, this.publicUser(updated, true));
+        return jsonResponse({ ok:true,user:this.publicUser(updated, true) }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error:error.code }, error.status);
+        return jsonResponse({ error:"identity_store_unavailable" }, 503);
+      }
+    }
+    if (url.pathname === "/internal/identity/audit" && request.method === "GET") {
+      const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_audit_log ORDER BY created_at DESC LIMIT 200").toArray();
+      return jsonResponse({ entries: rows.map(row => ({
+        id: row.id, actorUserId: row.actor_user_id, action: row.action,
+        resourceType: row.resource_type, resourceId: row.resource_id,
+        before: row.before_json ? JSON.parse(row.before_json) : null,
+        after: row.after_json ? JSON.parse(row.after_json) : null, createdAt: Number(row.created_at)
+      })) }, 200);
+    }
+    return jsonResponse({ error: "not_found" }, 404);
+  }
+
+  publicUser(row, includeAvatar = false) {
+    return {
+      id: row.id, email: row.email, displayName: row.display_name, avatarId: row.avatar_id,
+      avatarData: includeAvatar ? (row.avatar_data || "") : "",
+      role: row.role, state: row.state, isOwner: !!row.is_owner,
+      suspendedUntil: Number(row.suspended_until || 0),
+      credentialVersion: Number(row.credential_version || 1),
+      createdAt: Number(row.created_at), updatedAt: Number(row.updated_at)
+    };
+  }
+
+  writeAudit(actorId, action, resourceType, resourceId, before, after) {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO merdd_audit_log (id,actor_user_id,action,resource_type,resource_id,before_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      crypto.randomUUID(), actorId, action, resourceType, resourceId,
+      before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null, Date.now()
+    );
+  }
+
   // Writes one validated record only when the caller's base revision matches the current row.
   // Identical retries are safe no-ops even if their acknowledgement was lost.
-  storeRecord(record, serialized, baseRevision = record.baseRevision) {
+  storeRecord(record, serialized, baseRevision = record.baseRevision, existingOverride) {
     const sql = this.ctx.storage.sql;
-    const existing = sql.exec(
+    const existing = existingOverride === undefined ? sql.exec(
       "SELECT json, revision, updated_at FROM records WHERE kind = ? AND id = ?",
       record.kind,
       record.id,
-    ).toArray()[0];
+    ).toArray()[0] : existingOverride;
     if (record.kind === IMMUTABLE_KIND) {
       if (existing) {
         if (existing.json === serialized) {
@@ -331,9 +895,20 @@ export class LabRoom extends DurableObject {
             return;
           }
           try {
-            const { accepted, changed } = this.storeRecord(entry.record, entry.serialized, entry.baseRevision);
+            const previousRow = this.ctx.storage.sql.exec(
+              "SELECT json, revision, updated_at FROM records WHERE kind=? AND id=?",
+              entry.record.kind,
+              entry.record.id,
+            ).toArray()[0];
+            const previousRecord = previousRow ? JSON.parse(previousRow.json) : null;
+            assertRecordPermission(entry.record, request, previousRecord);
+            const serialized = JSON.stringify(entry.record);
+            const { accepted, changed } = this.storeRecord(entry.record, serialized, entry.baseRevision, previousRow);
             results[index] = { ok: true, ...accepted };
-            if (changed) changedMessages.push(accepted);
+            if (changed) {
+              if (entry.record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", entry.record.id, previousRecord, entry.record);
+              changedMessages.push(accepted);
+            }
           } catch (error) {
             if (!(error instanceof RoomError)) throw error;
             results[index] = { ok: false, status: error.status, error: error.code, kind: entry.record.kind, id: entry.record.id, ...error.details };
@@ -518,3 +1093,5 @@ export class LabRoom extends DurableObject {
     // Do not log client payloads, IP identifiers, or bearer credentials.
   }
 }
+
+export { LabRoom };

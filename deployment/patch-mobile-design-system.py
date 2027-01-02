@@ -11,8 +11,8 @@ def read(rel):
 def write(rel, value):
     (root / rel).write_text(value, encoding="utf-8")
 
-# Navigation and feature removals. Preserve the underlying general question bank data
-# only where another active feature imports it; remove all user-facing entry points.
+# Remove retired question-based destinations and their public assets from Merdd 1.0.
+# No question bank, quiz, exam-practice or mistake-bank experience is part of this release.
 p = read("index.html")
 p = p.replace('content="merdd labs — a phone-first local learning workspace for David and Mercy."',
               'content="Merdd — an independent STEM learning platform created by David."')
@@ -159,7 +159,6 @@ for rel in ["modules/home.js", "modules/error-boundaries.js"]:
     s = s.replace("The Lab Duo", "About Merdd").replace("The Lab Duo", "About Merdd")
     s = s.replace("Meet David and Mercy, and explore the Theoretical Vault.",
                   "Explore Merdd and the Theoretical Vault.")
-    s = s.replace("Exam practice", "Question archive")
     s = s.replace('<button class="feature-card card" type="button" data-view="quiz"><span class="feature-icon">▣</span><strong>Exam practice</strong><span class="small-note">Source-cited questions; no invented past-paper years.</span></button>', '')
     s = s.replace('<button class="feature-card card" type="button" data-view="about"><span class="feature-icon">∴</span><strong>The Lab Duo</strong><span class="small-note">Meet David and Mercy, and explore the Theoretical Vault.</span></button>', '<button class="feature-card card" type="button" data-view="about"><span class="feature-icon">∴</span><strong>About Merdd</strong><span class="small-note">Explore Merdd and the Theoretical Vault.</span></button>')
     write(rel, s)

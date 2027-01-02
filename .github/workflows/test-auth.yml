@@ -1,0 +1,46 @@
+name: Merdd Google Auth RBAC Tests
+
+on:
+  push:
+    branches: [feature/google-auth-rbac]
+    paths:
+      - 'worker/**'
+      - 'deployment/google-auth-account.js'
+      - 'deployment/patch-google-auth.py'
+      - 'deployment/patch-account-personalization.py'
+      - 'deployment/patch-single-creator-cleanup.py'
+      - 'deployment/GOOGLE-AUTH-RBAC-SETUP.md'
+      - 'Merdd-Labs-v10-release-candidate.zip'
+      - 'tests/release-auth-patch.test.py'
+      - 'tests/account-personalization.test.js'
+      - 'tests/identity*.test.js'
+      - '.github/workflows/test-auth.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker module syntax
+        run: |
+          node --check worker/index.js
+          node --check worker/lab-room.js
+          node --check worker/identity.js
+          node --check worker/password.js
+          node --check worker/record-permissions.js
+          node --check deployment/google-auth-account.js
+      - name: Check v10 release patcher syntax
+        run: python3 -m py_compile deployment/patch-google-auth.py
+      - name: Install release-patcher image dependency
+        run: python3 -m pip install Pillow
+      - name: Apply authentication patch to the tracked v10 release archive
+        run: python3 tests/release-auth-patch.test.py
+      - name: Run Google identity and RBAC regression tests
+        run: node --test tests/identity.test.js tests/identity-security.test.js
