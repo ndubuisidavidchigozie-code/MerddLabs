@@ -240,7 +240,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/auth/password", "/api/admin/authenticate", "/api/admin/enroll-password", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/auth/password", "/api/admin/authenticate", "/api/admin/enroll-password", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email", "/api/auth/recovery-challenge", "/api/auth/reset-password"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -356,6 +356,65 @@ export default {
         if (error instanceof IdentityError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/auth/recovery-challenge") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      try {
+        const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 2048)));
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return jsonResponse({ error: "invalid_request" }, 400, decision.allowOrigin);
+        const nonce = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(nonce));
+        const nonceHash = base64UrlEncode(new Uint8Array(digest));
+        const ipHash = await hashClientIp(request, env);
+        const response = await roomRequest(env, "/internal/identity/recovery-challenge", {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
+          body: JSON.stringify({ email, nonceHash })
+        });
+        if (!response.ok) return jsonResponse({ error: response.status === 429 ? "rate_limited" : "recovery_unavailable" }, response.status, decision.allowOrigin,
+          response.headers.get("Retry-After") ? { "Retry-After": response.headers.get("Retry-After") } : {});
+        // Identical response for known and unknown addresses prevents account enumeration.
+        return jsonResponse({ ok: true, nonce, expiresIn: 600 }, 200, decision.allowOrigin);
+      } catch (error) {
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "recovery_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/auth/reset-password") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      try {
+        const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 12 * 1024)));
+        if (!validateAccountPassword(body.newPassword) || body.newPassword !== body.confirmPassword
+          || !["ACCOUNT", "ADMINISTRATOR"].includes(body.credentialType)
+          || typeof body.nonce !== "string" || body.nonce.length < 32 || body.nonce.length > 128
+          || typeof body.idToken !== "string") return jsonResponse({ error: "invalid_recovery_request" }, 400, decision.allowOrigin);
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.nonce));
+        const nonceHash = base64UrlEncode(new Uint8Array(digest));
+        const identity = await verifyGoogleIdToken(body.idToken, env, body.nonce);
+        const credential = await hashAccountPassword(body.newPassword);
+        const ipHash = await hashClientIp(request, env);
+        const response = await roomRequest(env, "/internal/identity/reset-password", {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
+          body: JSON.stringify({
+            nonceHash, identity: { googleSub: identity.googleSub, email: identity.email },
+            credentialType: body.credentialType, credential,
+            currentAccountPassword: body.currentAccountPassword || ""
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) return jsonResponse({ error: result.error || "password_reset_failed" }, response.status, decision.allowOrigin,
+          response.headers.get("Retry-After") ? { "Retry-After": response.headers.get("Retry-After") } : {});
+        // A successful reset deliberately does not issue a session. The user must sign in again.
+        return jsonResponse({ ok: true, sessionsRevoked: true }, 200, decision.allowOrigin);
+      } catch (error) {
+        if (error instanceof IdentityError) return jsonResponse({ error: "google_identity_verification_failed" }, error.status, decision.allowOrigin);
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "password_reset_failed" }, 503, decision.allowOrigin);
       }
     }
 
