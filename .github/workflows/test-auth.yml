@@ -5,6 +5,7 @@ on:
     branches: [feature/google-auth-rbac]
     paths:
       - 'worker/**'
+      - 'deployment/google-auth-account.js'
       - 'tests/identity*.test.js'
       - '.github/workflows/test-auth.yml'
   workflow_dispatch:
@@ -25,5 +26,7 @@ jobs:
           node --check worker/index.js
           node --check worker/lab-room.js
           node --check worker/identity.js
+          node --check worker/password.js
+          node --check deployment/google-auth-account.js
       - name: Run Google identity and RBAC regression tests
         run: node --test tests/identity.test.js tests/identity-security.test.js
