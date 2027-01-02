@@ -178,3 +178,18 @@ test("sessions are bound to the current server-side credential version", () => {
   assert.ok(room.includes('ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 1'));
   assert.ok(room.includes("credentialVersion: Number(row.credential_version || 1)"));
 });
+
+test("password recovery requires a fresh Google nonce, a single-use server challenge, and increments credential version", () => {
+  assert.ok(worker.includes('"/api/auth/recovery-challenge"'));
+  assert.ok(worker.includes('"/api/auth/reset-password"'));
+  assert.ok(worker.includes('verifyGoogleIdToken(body.idToken, env, body.nonce)'));
+  assert.ok(worker.includes('crypto.subtle.digest("SHA-256"'));
+  assert.ok(room.includes("CREATE TABLE IF NOT EXISTS recovery_challenges"));
+  assert.ok(room.includes("recovery_challenge_already_used"));
+  assert.ok(room.includes("google_sub !== body.identity.googleSub"));
+  assert.ok(room.includes("credential_version=credential_version+1"));
+  assert.ok(room.includes("ACCOUNT_PASSWORD_RESET"));
+  assert.ok(room.includes("ADMIN_PASSWORD_RESET"));
+  assert.ok(room.includes("current_account_password_required"));
+  assert.ok(room.includes("DELETE FROM recovery_challenges WHERE user_id=?"));
+});
