@@ -95,6 +95,15 @@ test("research ownership and paper authorship are bound to the verified Google a
   const chunk = {kind:"research-doc", data:{content:"immutable manuscript chunk"}};
   assert.deepEqual(authorizeRecord(chunk, request("account-a", "STUDENT", "Ayo"), null), {ok:true});
   assert.equal(chunk.data.ownerUserId, "account-a");
+
+  const existingChunk = {
+    kind:"research-doc",
+    data:{ownerProfile:"account-a", content:"immutable manuscript chunk"}
+  };
+  const retryChunk = structuredClone(existingChunk);
+  assert.deepEqual(authorizeRecord(retryChunk, request("account-a", "STUDENT", "Ayo"), existingChunk), {ok:true});
+  assert.deepEqual(retryChunk, existingChunk,
+    "authorizing an immutable chunk retry must not alter its serialized content");
 });
 
 test("deleted accounts are permanently blocked by verified Google email and subject", () => {
