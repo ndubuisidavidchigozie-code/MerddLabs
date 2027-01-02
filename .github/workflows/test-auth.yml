@@ -6,6 +6,7 @@ on:
     paths:
       - 'worker/**'
       - 'deployment/google-auth-account.js'
+      - 'deployment/patch-google-auth.py'
       - 'tests/identity*.test.js'
       - '.github/workflows/test-auth.yml'
   workflow_dispatch:
@@ -28,5 +29,7 @@ jobs:
           node --check worker/identity.js
           node --check worker/password.js
           node --check deployment/google-auth-account.js
+      - name: Check v10 release patcher syntax
+        run: python3 -m py_compile deployment/patch-google-auth.py
       - name: Run Google identity and RBAC regression tests
         run: node --test tests/identity.test.js tests/identity-security.test.js
