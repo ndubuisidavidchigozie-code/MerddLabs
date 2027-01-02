@@ -267,8 +267,10 @@
       '<p class="eyebrow">MERDD CONTROL</p><h1>Administration</h1>' +
       '<p class="account-admin-note">Manage registered accounts. Deleting an account and banning its verified Google email and account ID prevents that identity from registering again.</p>' +
       '<div class="account-admin-toolbar"><button type="button" id="merdd-admin-refresh">Refresh accounts</button><button type="button" id="merdd-admin-upload">Upload my profile picture</button><input class="account-admin-file" id="merdd-admin-file" type="file" accept="image/png,image/jpeg,image/webp"></div>' +
+      '<form id="merdd-admin-block-form" class="account-admin-toolbar"><input id="merdd-admin-block-email" type="email" autocomplete="off" required maxlength="254" placeholder="Google email to block" aria-label="Google email to block"><button type="submit" class="account-admin-danger">Block email</button></form>' +
       '<p id="merdd-admin-error" class="account-error" role="alert"></p><h2>Registered accounts</h2><div id="merdd-admin-users" class="account-admin-list">Loading accounts…</div>' +
       '<h2 style="margin-top:24px">Blocked identities</h2><div id="merdd-admin-blocked" class="account-admin-list">Loading blocked identities…</div>' +
+      '<h2 style="margin-top:24px">Recent audit activity</h2><div id="merdd-admin-audit" class="account-admin-list">Loading audit log…</div>' +
       '<p class="account-admin-note">The owner account cannot be deleted. Removing an administrator is blocked if it would leave Merdd without an active administrator. Deletion and bans are recorded in the audit log.</p>' +
       '</div>';
     document.body.appendChild(screen);
@@ -276,6 +278,7 @@
     document.getElementById('merdd-admin-refresh').addEventListener('click', loadAdminData);
     document.getElementById('merdd-admin-upload').addEventListener('click', function () { document.getElementById('merdd-admin-file').click(); });
     document.getElementById('merdd-admin-file').addEventListener('change', handleAdminImageUpload);
+    document.getElementById('merdd-admin-block-form').addEventListener('submit', handleBlockEmail);
     loadAdminData();
   }
   function adminError(message) {
@@ -289,10 +292,11 @@
   function loadAdminData() {
     var usersNode = document.getElementById('merdd-admin-users');
     var blockedNode = document.getElementById('merdd-admin-blocked');
-    if (!usersNode || !blockedNode) return;
-    usersNode.textContent = 'Loading accounts…'; blockedNode.textContent = 'Loading blocked identities…';
-    Promise.all([api('/api/admin/users'),api('/api/admin/blocked')]).then(function (results) {
-      var users = results[0].users || [], blocked = results[1].blocked || [];
+    var auditNode = document.getElementById('merdd-admin-audit');
+    if (!usersNode || !blockedNode || !auditNode) return;
+    usersNode.textContent = 'Loading accounts…'; blockedNode.textContent = 'Loading blocked identities…'; auditNode.textContent = 'Loading audit log…';
+    Promise.all([api('/api/admin/users'),api('/api/admin/blocked'),api('/api/admin/audit')]).then(function (results) {
+      var users = results[0].users || [], blocked = results[1].blocked || [], audit = results[2].entries || [];
       usersNode.innerHTML = users.map(function (user) {
         var protectedOwner = user.isOwner;
         return '<article class="account-admin-user">' + avatarMarkup(user,true) +
@@ -309,10 +313,27 @@
       blockedNode.innerHTML = blocked.map(function (entry) {
         return '<article class="account-admin-user"><div class="account-admin-user-main"><strong>' + escapeHtml(entry.email) + '</strong><small>' + escapeHtml(entry.reason || 'Access revoked') + '</small><div class="account-admin-status">Blocked · ' + new Date(entry.createdAt).toLocaleString() + '</div></div></article>';
       }).join('') || '<p class="account-admin-note">No blocked identities.</p>';
+      auditNode.innerHTML = audit.slice(0,30).map(function (entry) {
+        return '<article class="account-admin-user"><div class="account-admin-user-main"><strong>' + escapeHtml(entry.action) + '</strong><small>' + escapeHtml(entry.resourceType + ' · ' + entry.resourceId) + '</small><div class="account-admin-status">' + new Date(entry.createdAt).toLocaleString() + '</div></div></article>';
+      }).join('') || '<p class="account-admin-note">No audit events yet.</p>';
     }).catch(function (error) {
-      usersNode.textContent = 'Could not load accounts.'; blockedNode.textContent = 'Could not load blocked identities.';
+      usersNode.textContent = 'Could not load accounts.'; blockedNode.textContent = 'Could not load blocked identities.'; auditNode.textContent = 'Could not load audit log.';
       adminError(error.message === 'administrator_required' ? 'Administrator access is no longer active. Sign in again.' : 'Unable to load administration data. Check your connection.');
     });
+  }
+  function handleBlockEmail(event) {
+    event.preventDefault();
+    var form = event.currentTarget;
+    var input = document.getElementById('merdd-admin-block-email');
+    var email = String(input && input.value || '').trim().toLowerCase();
+    if (!email || !window.confirm('Block ' + email + ' from registering for Merdd?')) return;
+    var button = form.querySelector('button[type=submit]'); button.disabled = true;
+    api('/api/admin/block-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,reason:'Blocked by administrator before registration'})})
+      .then(function () { input.value = ''; adminError('Google email blocked. It cannot register with this verified email.'); loadAdminData(); })
+      .catch(function (error) {
+        var messages = {account_exists_use_delete_and_ban:'This email already has an account. Use Delete + ban in the account list.',owner_account_protected:'The owner email cannot be blocked.',invalid_email:'Enter a valid Google email address.'};
+        adminError(messages[error.message] || 'Could not block this email. Refresh and try again.');
+      }).finally(function () { if (button.isConnected) button.disabled = false; });
   }
   function handleAdminAvatarChange(event) {
     var select = event.target.closest('[data-admin-avatar]');
