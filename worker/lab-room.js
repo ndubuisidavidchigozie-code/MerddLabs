@@ -751,7 +751,7 @@ export class LabRoom extends DurableObject {
         const data = body.avatarData;
         if (typeof data !== "string" || data.length > 512 * 1024 || (data !== "" && !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data))) throw new RoomError(400, "invalid_avatar_image");
         const before = this.publicUser(actor, true);
-        this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_data=?, updated_at=? WHERE id=?", data || null, Date.now(), actor.id);
+        this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_data=?, updated_at=? WHERE id=?", data, Date.now(), actor.id);
         const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", actor.id).toArray()[0];
         this.writeAudit(actor.id, data ? "ADMIN_PROFILE_IMAGE_UPDATED" : "ADMIN_PROFILE_IMAGE_REMOVED", "USER", actor.id, before, this.publicUser(updated, true));
         return jsonResponse({ ok:true,user:this.publicUser(updated, true) }, 200);
