@@ -7,6 +7,8 @@ on:
       - 'worker/**'
       - 'deployment/google-auth-account.js'
       - 'deployment/patch-google-auth.py'
+      - 'Merdd-Labs-v10-release-candidate.zip'
+      - 'tests/release-auth-patch.test.py'
       - 'tests/identity*.test.js'
       - '.github/workflows/test-auth.yml'
   workflow_dispatch:
@@ -31,5 +33,9 @@ jobs:
           node --check deployment/google-auth-account.js
       - name: Check v10 release patcher syntax
         run: python3 -m py_compile deployment/patch-google-auth.py
+      - name: Install release-patcher image dependency
+        run: python3 -m pip install Pillow
+      - name: Apply authentication patch to the tracked v10 release archive
+        run: python3 tests/release-auth-patch.test.py
       - name: Run Google identity and RBAC regression tests
         run: node --test tests/identity.test.js tests/identity-security.test.js
