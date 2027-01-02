@@ -32,6 +32,14 @@ python deployment/patch-google-auth.py /path/to/extracted/merdd-phase4/public
 
 The patch installs the Google account onboarding module, copies the supplied 20-symbol avatar sheet, adds the public client ID, separates the shared passcode session from the Google account session, and binds local student data to stable account IDs. The existing David and Mercy Lab Duo artwork is not replaced.
 
+## Administrator account controls
+
+After the account client is installed, an active administrator sees an **Admin** control in the workspace header. The Administration panel provides the registered-account list, account status/role controls, student avatar selection, blocked-identity list, and audit history.
+
+**Delete + permanently ban** records the verified Google email and Google subject in the Durable Object ban table, writes an audit event, and deletes the user row atomically. Subsequent sign-in/registration attempts for that email or Google subject are rejected. The owner account is protected, and the last active administrator cannot be deleted.
+
+The administrator's own uploaded profile image is center-cropped in the browser to 512×512 WebP, size-limited, validated by the Worker, persisted in the Durable Object, and displayed with a circular mask. Student accounts use the approved 20-symbol avatar set; administrators can change a student's symbol from the Administration panel.
+
 ## Security gates before production
 
 - Run `node --check` on all Worker modules.
