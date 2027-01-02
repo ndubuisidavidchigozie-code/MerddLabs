@@ -1,7 +1,8 @@
 PRAGMA foreign_keys = ON;
 
--- Research is the only Merdd feature backed by this database.
--- Manuscript JSON and binary attachments live in R2; D1 stores metadata and immutable version pointers.
+-- STAGED / UNBOUND: this D1 schema is not used by the production Worker.
+-- Production Research synchronization uses the existing SQLite-backed LabRoom Durable Object.
+-- Do not configure R2 or bind this database unless the architecture is explicitly changed.
 
 CREATE TABLE IF NOT EXISTS research_documents (
   id TEXT PRIMARY KEY,
