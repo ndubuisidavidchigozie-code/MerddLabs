@@ -282,6 +282,10 @@ def remove_quest_surfaces():
         '  <script defer src="./modules/exam-board-practice.js"></script>\n',
         '  <script defer src="./modules/practice-center.js"></script>\n',
         '  <script defer src="./modules/mistake-bank.js"></script>\n',
+        '  <script defer src="./modules/periodic-challenges.js"></script>\n',
+        '  <script defer src="./modules/periodic-challenge-interactions.js"></script>\n',
+        '<link rel="stylesheet" href="./periodic-challenges.css">\n',
+
     ]:
         index = index.replace(asset, "")
     index = re.sub(r'<button[^>]*data-view="(?:quiz|practice|mistake-bank)"[^>]*>.*?</button>', "", index, flags=re.S)
@@ -345,6 +349,10 @@ def remove_quest_surfaces():
         "./modules/exam-board-practice.js",
         "./modules/practice-center.js",
         "./modules/mistake-bank.js",
+        "./modules/periodic-challenges.js",
+        "./modules/periodic-challenge-interactions.js",
+        "./periodic-challenges.css",
+
         "./practice.css",
         "./mistake-bank.css",
         "./data/exam-practice.json",
@@ -365,6 +373,10 @@ def remove_quest_surfaces():
         "modules/exam-board-practice.js",
         "modules/practice-center.js",
         "modules/mistake-bank.js",
+        "modules/periodic-challenges.js",
+        "modules/periodic-challenge-interactions.js",
+        "periodic-challenges.css",
+
         "question-bank.css",
         "practice.css",
         "mistake-bank.css",
