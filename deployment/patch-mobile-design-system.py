@@ -184,3 +184,17 @@ if html.count('class="bottom-nav"') != 1: raise SystemExit("Bottom navigation st
 if "observeContentChanges();" not in read("modules/emry-positioner.js"):
     raise SystemExit("Adaptive Emry observer was not installed")
 print("Applied Merdd mobile shell, navigation, adaptive Emry and feature cleanup")
+
+
+# The former Research destination is now a creation/publishing workspace.
+# Keep its route ID stable for existing app navigation, but change its visible identity.
+p = read("index.html")
+old_nav = '<button type="button" data-view="research" aria-pressed="false"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></span><span>Research</span></button>'
+new_nav = '<button type="button" data-view="research" aria-pressed="false"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>Publish</span></button>'
+if old_nav in p:
+    p = p.replace(old_nav, new_nav, 1)
+else:
+    p, nav_count = re.subn(r'(<button type="button" data-view="research" aria-pressed="false">).*?(</button>)',
+        r'\1<span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>Publish</span>\2', p, count=1, flags=re.S)
+    if nav_count != 1: raise SystemExit("Could not rename Research navigation item to Publish")
+write("index.html", p)
