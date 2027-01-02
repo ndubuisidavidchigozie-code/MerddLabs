@@ -261,6 +261,17 @@ export class LabRoom extends DurableObject {
       )
     `);
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_audit_created ON merdd_audit_log(created_at DESC)");
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS merdd_banned_identities (
+        email TEXT PRIMARY KEY COLLATE NOCASE,
+        google_sub TEXT,
+        reason TEXT NOT NULL DEFAULT '',
+        banned_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_banned_sub ON merdd_banned_identities(google_sub)");
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN avatar_data TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
   }
 
   async fetch(request) {
@@ -314,6 +325,8 @@ export class LabRoom extends DurableObject {
           || identity.emailVerified !== true || !emailPattern.test(identity.email)) throw new RoomError(400, "invalid_registration");
         const email = identity.email.trim().toLowerCase();
         const sql = this.ctx.storage.sql;
+        const blocked = sql.exec("SELECT email FROM merdd_banned_identities WHERE email = ? COLLATE NOCASE OR google_sub = ? LIMIT 1", email, identity.googleSub).toArray()[0];
+        if (blocked) throw new RoomError(403, "account_banned");
         const existing = sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", identity.googleSub).toArray()[0];
         if (existing) return jsonResponse({ ok: true, user: this.publicUser(existing), existing: true }, 200);
         const displayName = typeof body.displayName === "string" ? body.displayName.trim().replace(/\\s+/g, " ") : "";
@@ -356,13 +369,17 @@ export class LabRoom extends DurableObject {
     if (url.pathname === "/internal/identity/by-sub" && request.method === "GET") {
       const sub = url.searchParams.get("sub") || "";
       const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE google_sub = ?", sub).toArray()[0];
-      return row ? jsonResponse({ user: this.publicUser(row) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
+      if (!row) {
+        const blocked = this.ctx.storage.sql.exec("SELECT email FROM merdd_banned_identities WHERE google_sub = ?", sub).toArray()[0];
+        return blocked ? jsonResponse({ error: "account_banned" }, 403) : jsonResponse({ error: "account_not_found" }, 404);
+      }
+      return jsonResponse({ user: this.publicUser(row, true) }, 200);
     }
 
     if (url.pathname === "/internal/identity/by-id" && request.method === "GET") {
       const id = url.searchParams.get("id") || "";
       const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", id).toArray()[0];
-      return row ? jsonResponse({ user: this.publicUser(row) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
+      return row ? jsonResponse({ user: this.publicUser(row, true) }, 200) : jsonResponse({ error: "account_not_found" }, 404);
     }
 
     if (url.pathname === "/internal/identity/admin" && request.method === "POST") {
@@ -373,10 +390,14 @@ export class LabRoom extends DurableObject {
         const target = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id = ?", body.targetUserId || "").toArray()[0];
         if (!target) throw new RoomError(404, "account_not_found");
         const action = body.action;
-        const allowed = new Set(["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME"]);
+        const allowed = new Set(["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME","DELETE_AND_BAN"]);
         if (!allowed.has(action)) throw new RoomError(400, "invalid_admin_action");
-        if (target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT"].includes(action)) throw new RoomError(403, "owner_account_protected");
-        const before = this.publicUser(target);
+        if (target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"].includes(action)) throw new RoomError(403, "owner_account_protected");
+        if (action === "DELETE_AND_BAN" && target.role === "ADMINISTRATOR") {
+          const count = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM merdd_users WHERE role='ADMINISTRATOR' AND state='ACTIVE'").toArray()[0].n;
+          if (Number(count) <= 1) throw new RoomError(409, "last_active_administrator");
+        }
+        const before = this.publicUser(target, true);
         const now = Date.now();
         if (action === "PROMOTE_ADMIN") {
           this.ctx.storage.sql.exec("UPDATE merdd_users SET role='ADMINISTRATOR', updated_at=? WHERE id=?", now, target.id);
@@ -401,10 +422,21 @@ export class LabRoom extends DurableObject {
           const duplicate = this.ctx.storage.sql.exec("SELECT id FROM merdd_users WHERE display_name_key=? AND id<>?", key, target.id).toArray()[0];
           if (duplicate) throw new RoomError(409, "display_name_taken");
           this.ctx.storage.sql.exec("UPDATE merdd_users SET display_name=?, display_name_key=?, updated_at=? WHERE id=?", name, key, now, target.id);
+        } else if (action === "DELETE_AND_BAN") {
+          const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 240) : "Access revoked by administrator";
+          this.ctx.storage.sql.exec(
+            "INSERT INTO merdd_banned_identities (email,google_sub,reason,banned_by,created_at) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET google_sub=excluded.google_sub,reason=excluded.reason,banned_by=excluded.banned_by,created_at=excluded.created_at",
+            target.email, target.google_sub, reason, actor.id, now
+          );
+          this.writeAudit(actor.id, "ACCOUNT_DELETED_AND_BANNED", "USER", target.id, before, {
+            email: target.email, googleSub: target.google_sub, banned: true, reason
+          });
+          this.ctx.storage.sql.exec("DELETE FROM merdd_users WHERE id=?", target.id);
+          return jsonResponse({ ok: true, deleted: true, banned: true, email: target.email }, 200);
         }
         const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", target.id).toArray()[0];
         this.writeAudit(actor.id, action, "USER", target.id, before, this.publicUser(updated));
-        return jsonResponse({ ok: true, user: this.publicUser(updated) }, 200);
+        return jsonResponse({ ok: true, user: this.publicUser(updated, true) }, 200);
       } catch (error) {
         if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
         return jsonResponse({ error: "identity_store_unavailable" }, 503);
@@ -414,6 +446,27 @@ export class LabRoom extends DurableObject {
     if (url.pathname === "/internal/identity/list" && request.method === "GET") {
       const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_users ORDER BY created_at ASC LIMIT 500").toArray();
       return jsonResponse({ users: rows.map(row => this.publicUser(row)) }, 200);
+    }
+    if (url.pathname === "/internal/identity/blocked" && request.method === "GET") {
+      const rows = this.ctx.storage.sql.exec("SELECT email,reason,banned_by,created_at FROM merdd_banned_identities ORDER BY created_at DESC LIMIT 500").toArray();
+      return jsonResponse({ blocked: rows.map(row => ({ email:row.email,reason:row.reason,bannedBy:row.banned_by,createdAt:Number(row.created_at) })) }, 200);
+    }
+    if (url.pathname === "/internal/identity/avatar" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 600 * 1024));
+        const actor = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.actorUserId || "").toArray()[0];
+        if (!actor || actor.role !== "ADMINISTRATOR" || actor.state !== "ACTIVE") throw new RoomError(403, "administrator_required");
+        const data = body.avatarData;
+        if (typeof data !== "string" || data.length > 512 * 1024 || !/^data:image\\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new RoomError(400, "invalid_avatar_image");
+        const before = this.publicUser(actor, true);
+        this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_data=?, updated_at=? WHERE id=?", data, Date.now(), actor.id);
+        const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", actor.id).toArray()[0];
+        this.writeAudit(actor.id, "ADMIN_PROFILE_IMAGE_UPDATED", "USER", actor.id, before, this.publicUser(updated, true));
+        return jsonResponse({ ok:true,user:this.publicUser(updated, true) }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error:error.code }, error.status);
+        return jsonResponse({ error:"identity_store_unavailable" }, 503);
+      }
     }
     if (url.pathname === "/internal/identity/audit" && request.method === "GET") {
       const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_audit_log ORDER BY created_at DESC LIMIT 200").toArray();
@@ -427,9 +480,10 @@ export class LabRoom extends DurableObject {
     return jsonResponse({ error: "not_found" }, 404);
   }
 
-  publicUser(row) {
+  publicUser(row, includeAvatar = false) {
     return {
       id: row.id, email: row.email, displayName: row.display_name, avatarId: row.avatar_id,
+      avatarData: includeAvatar ? (row.avatar_data || "") : "",
       role: row.role, state: row.state, isOwner: !!row.is_owner,
       createdAt: Number(row.created_at), updatedAt: Number(row.updated_at)
     };
