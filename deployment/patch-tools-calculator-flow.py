@@ -48,6 +48,19 @@ replacement = r'''  M.views.tools=function(){
 s = s[:start] + replacement + s[end:]
 s = s.replace("M.toolsTab = 'calc';", "M.toolsTab = 'dashboard';", 1)
 s = s.replace("actions['tools-tab']=function(target){M.toolsTab=target.getAttribute('data-tab')||'calc';M.navigate('tools');};", "actions['tools-tab']=function(target){M.toolsTab=target.getAttribute('data-tab')||'dashboard';M.navigate('tools');};\n  actions['open-calculator']=function(){M.toolsTab='calc';M.navigate('tools');};\n  actions['tools-home']=function(){M.toolsTab='dashboard';M.navigate('tools');};", 1)
+
+// Fail the build rather than silently shipping a broken calculator route or mixing dashboard content into it.
+calc_start = replacement.index("if(tab==='calc'){")
+calc_end = replacement.index("    var tabs=", calc_start)
+calc_markup = replacement[calc_start:calc_end]
+dashboard_markup = replacement[replacement.index("if(tab==='dashboard'){"):calc_start]
+if "Anatomy Lab" not in dashboard_markup or "Anatomy Lab" in calc_markup:
+    raise SystemExit("Anatomy Lab must appear only in the Tools dashboard, never in the calculator view.")
+if "calculator-screen" not in calc_markup or "calcKeypadMarkup()" not in calc_markup:
+    raise SystemExit("Dedicated calculator markup is incomplete.")
+if "actions['open-calculator']" not in s or "M.toolsTab='calc'" not in s:
+    raise SystemExit("Calculator launch action is missing.")
+
 tools.write_text(s, encoding='utf-8')
 
 extra = r"""
@@ -66,54 +79,71 @@ extra = r"""
 """
 
 calculator_fit = r"""
-/* Calculator-only screen: use the available app space without squeezing the keypad. */
+/* Calculator-only layout: reserve the app chrome, then let the original keypad rows share the remaining height. */
 .calculator-screen {
-  display:flex !important; flex-direction:column; width:100%; height:100%;
-  min-height:0; max-height:100%; overflow:hidden; padding:0 4px 4px;
+  box-sizing:border-box; display:flex !important; flex:1 1 auto;
+  flex-direction:column; width:100%; height:calc(100dvh - 176px);
+  min-height:0; max-height:calc(100dvh - 176px); overflow:hidden;
+  margin:0; padding:4px;
 }
 .calculator-screen > .calculator-device {
   box-sizing:border-box; display:flex; flex:1 1 auto; flex-direction:column;
   width:100%; max-width:none; height:100%; min-height:0; max-height:100%;
-  margin:0; padding:clamp(5px,1.5vw,10px); gap:clamp(4px,1vh,8px);
+  margin:0; padding:clamp(4px,1.2vw,8px); gap:clamp(3px,.65vh,6px);
   overflow:hidden;
 }
-.calculator-screen .calculator-brand { flex:0 0 auto; min-height:30px; margin:0; }
+.calculator-screen .calculator-brand { flex:0 0 auto; min-height:28px; margin:0; }
 .calculator-screen .calc-lcd {
-  flex:0 0 auto; min-height:78px; max-height:clamp(82px,17vh,132px);
-  margin:0; overflow:hidden;
+  box-sizing:border-box; flex:0 0 auto; min-height:74px;
+  max-height:clamp(78px,16vh,120px); margin:0; overflow:hidden;
 }
-.calculator-screen .calc-display { min-height:34px; max-height:64px; }
+.calculator-screen .calc-display { min-height:32px; max-height:58px; }
 .calculator-screen .calc-keypad {
-  display:grid; grid-template-rows:repeat(10,minmax(0,1fr));
-  flex:1 1 auto; min-height:0; width:100%; gap:clamp(3px,.65vh,7px);
-  overflow:hidden;
+  display:flex; flex:1 1 auto; flex-direction:column;
+  min-height:0; width:100%; gap:clamp(2px,.5vh,5px); overflow:hidden;
+}
+.calculator-screen .calc-keypad > * {
+  box-sizing:border-box; display:flex; flex:1 1 0; min-height:0; width:100%;
+  gap:clamp(2px,.5vh,5px);
 }
 .calculator-screen .calc-top-row,
-.calculator-screen .calc-nav-layout,
-.calculator-screen .calc-row {
+.calculator-screen .calc-row,
+.calculator-screen .calc-memory,
+.calculator-screen .calc-number-row,
+.calculator-screen .calc-bottom-row {
   display:flex; flex:1 1 0; min-height:0; width:100%;
-  gap:clamp(3px,.65vh,7px);
+  gap:clamp(2px,.5vh,5px);
 }
-.calculator-screen .calc-nav-layout { display:grid; }
-.calculator-screen .calc-edge-stack { display:flex; flex-direction:column; min-height:0; gap:3px; }
+.calculator-screen .calc-nav-layout {
+  display:grid; flex:1 1 0; min-height:0; width:100%;
+  gap:clamp(2px,.5vh,5px);
+}
+.calculator-screen .calc-edge-stack {
+  display:flex; flex:1 1 0; flex-direction:column; min-height:0; gap:2px;
+}
 .calculator-screen .calc-key,
 .calculator-screen .calc-keypad button {
-  box-sizing:border-box; min-height:0 !important; height:100%;
-  padding:2px; font-size:clamp(.72rem,2.8vw,1rem);
+  box-sizing:border-box; flex:1 1 0; min-width:0; min-height:0 !important;
+  width:100%; height:100%; padding:1px 2px;
+  font-size:clamp(.68rem,2.7vw,.95rem); line-height:1.05;
 }
 .calculator-screen .calc-history { flex:0 0 auto; margin:0; }
-.calculator-screen .calc-history summary { padding:3px 2px; }
+.calculator-screen .calc-history summary { min-height:22px; padding:2px; }
 @media(max-width:420px) {
-  .calculator-screen { padding:0 2px 2px; }
-  .calculator-screen > .calculator-device { padding:4px; gap:3px; }
-  .calculator-screen .calc-keypad { gap:3px; }
+  .calculator-screen { height:calc(100dvh - 168px); max-height:calc(100dvh - 168px); padding:2px; }
+  .calculator-screen > .calculator-device { padding:3px; gap:3px; }
+  .calculator-screen .calc-keypad,
+  .calculator-screen .calc-keypad > *,
   .calculator-screen .calc-top-row,
-  .calculator-screen .calc-nav-layout,
-  .calculator-screen .calc-row { gap:3px; }
+  .calculator-screen .calc-row,
+  .calculator-screen .calc-memory,
+  .calculator-screen .calc-number-row,
+  .calculator-screen .calc-bottom-row,
+  .calculator-screen .calc-nav-layout { gap:2px; }
   .calculator-screen .calc-key,
-  .calculator-screen .calc-keypad button { font-size:clamp(.68rem,3vw,.9rem); }
+  .calculator-screen .calc-keypad button { font-size:clamp(.64rem,2.8vw,.86rem); }
 }
 """
-css.write_text(css.read_text(encoding='utf-8')+'\\n'+extra+'\\n'+calculator_fit, encoding='utf-8')
+css.write_text(css.read_text(encoding='utf-8')+'\n'+extra+'\n'+calculator_fit, encoding='utf-8')
 
 print('Tools dashboard and dedicated calculator viewport applied.')
