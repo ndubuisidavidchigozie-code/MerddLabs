@@ -145,9 +145,10 @@ async function sessionKey(env) {
   return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-async function issueSessionToken(env, user) {
+async function issueSessionToken(env, user = null) {
   const issuedAt = Math.floor(Date.now() / 1000);
-  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", sub: user.id, iat: issuedAt, exp: issuedAt + SESSION_TTL_SECONDS };
+  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", iat: issuedAt, exp: issuedAt + SESSION_TTL_SECONDS };
+  if (user && typeof user.id === "string") claims.sub = user.id;
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify(claims)));
   const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), new TextEncoder().encode(payload));
   return { token: payload + "." + base64UrlEncode(new Uint8Array(signature)), expiresAt: claims.exp };
