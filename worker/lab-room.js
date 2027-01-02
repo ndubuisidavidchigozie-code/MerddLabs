@@ -424,6 +424,42 @@ export class LabRoom extends DurableObject {
       }
     }
 
+    if (url.pathname === "/internal/identity/enroll-admin-password" && request.method === "POST") {
+      try {
+        const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new RoomError(400, "invalid_request");
+        const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
+        if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
+        const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM admin_password_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
+        const attempts = sameWindow ? Number(prior.attempts) : 0;
+        if (attempts >= MAX_ACCESS_ATTEMPTS) {
+          const retryAfter = Math.max(1, Math.ceil((ACCESS_WINDOW_MS - (now - Number(prior.window_started_at))) / 1000));
+          return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
+        }
+        const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
+        if (!row || row.state !== "ACTIVE" || row.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403);
+        if (row.admin_password_hash) return jsonResponse({ error: "administrator_password_already_set" }, 409);
+        const accountCredential = { salt: row.account_password_salt, hash: row.account_password_hash, iterations: row.account_password_iterations, algorithm: "PBKDF2-SHA256" };
+        const accountValid = await verifyAccountPassword(body.accountPassword, accountCredential);
+        const newCredential = body.adminPasswordCredential;
+        const validNew = newCredential && newCredential.algorithm === "PBKDF2-SHA256" && typeof newCredential.salt === "string" && typeof newCredential.hash === "string" && Number.isInteger(newCredential.iterations) && newCredential.iterations >= 310000 && newCredential.iterations <= 1000000;
+        this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, accountValid ? 0 : attempts + 1);
+        if (!accountValid) return jsonResponse({ error: "invalid_credentials" }, 401);
+        if (!validNew) throw new RoomError(400, "invalid_administrator_password");
+        this.ctx.storage.sql.exec("UPDATE merdd_users SET admin_password_salt=?,admin_password_hash=?,admin_password_iterations=?,updated_at=? WHERE id=? AND admin_password_hash=''", newCredential.salt, newCredential.hash, newCredential.iterations, now, row.id);
+        const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", row.id).toArray()[0];
+        if (!updated.admin_password_hash) return jsonResponse({ error: "administrator_password_already_set" }, 409);
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE client_hash=?", clientHash);
+        this.writeAudit(row.id, "ADMIN_PASSWORD_ENROLLED", "USER", row.id, null, this.publicUser(updated));
+        return jsonResponse({ ok: true }, 200);
+      } catch (error) {
+        if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status, error.headers);
+        return jsonResponse({ error: "identity_store_unavailable" }, 503);
+      }
+    }
     if (url.pathname === "/internal/identity/verify-admin-password" && request.method === "POST") {
       try {
         const body = parseJsonBytes(await readBoundedBody(request, 4096));
