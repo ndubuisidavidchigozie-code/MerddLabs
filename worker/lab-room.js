@@ -273,6 +273,7 @@ export class LabRoom extends DurableObject {
     `);
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_merdd_banned_sub ON merdd_banned_identities(google_sub)");
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN avatar_data TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
+    try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN credential_version INTEGER NOT NULL DEFAULT 1"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_salt TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN account_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
@@ -636,6 +637,7 @@ export class LabRoom extends DurableObject {
       id: row.id, email: row.email, displayName: row.display_name, avatarId: row.avatar_id,
       avatarData: includeAvatar ? (row.avatar_data || "") : "",
       role: row.role, state: row.state, isOwner: !!row.is_owner,
+      credentialVersion: Number(row.credential_version || 1),
       createdAt: Number(row.created_at), updatedAt: Number(row.updated_at)
     };
   }
