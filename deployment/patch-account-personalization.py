@@ -74,6 +74,28 @@ def patch_profiles():
         "var owner = item.ownerProfile || (item.author === 'David' || item.author === 'Mercy' ? item.author : '');",
         "var owner = item.ownerAccountId || item.ownerProfile || '';"
     )
+    write_articles = """function writeArticles(profile,value) {
+    var own = [], invalidOwner = false;
+    (Array.isArray(value) ? value : []).forEach(function (raw) {
+      var item = Object.assign({}, raw);
+      if (!item || isSharedArticle(item)) return;
+      var owner = item.ownerAccountId || item.ownerProfile || '';
+      if (owner !== profile) { invalidOwner = true; return; }
+      item.ownerProfile = profile;
+      item.ownerAccountId = profile;
+      own.push(item);
+    });
+    if (invalidOwner) return false;
+    return rawWrite(storageKey(profile, 'merdd_articles'), own);
+  }"""
+    s, write_count = re.subn(
+        r"(?ms)^  function writeArticles\\(profile,value\\) \\{.*?^  \\}\\n",
+        "  " + write_articles.replace("\\n", "\\n  ") + "\\n",
+        s,
+        count=1,
+    )
+    if write_count != 1:
+        raise SystemExit("Account-safe article writer was not found")
     s = s.replace("      item.ownerProfile = profile;\n      own.push(item);",
                   "      item.ownerProfile = profile;\n      item.ownerAccountId = profile;\n      own.push(item);")
     s = s.replace("return Object.assign({}, item, {ownerProfile:profile});",
