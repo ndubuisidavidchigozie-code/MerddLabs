@@ -294,47 +294,90 @@
     button.addEventListener('click', showAdminPanel);
     topbar.appendChild(button);
   }
+  function showAdminAuthenticationDialog() {
+    var existing = document.getElementById('merdd-admin-auth-screen');
+    if (existing) existing.remove();
+    var screen = document.createElement('section');
+    screen.id = 'merdd-admin-auth-screen';
+    screen.className = 'access-screen account-screen';
+    screen.setAttribute('role','dialog'); screen.setAttribute('aria-modal','true');
+    screen.innerHTML = '<div class="access-card account-admin-panel">' +
+      '<p class="eyebrow">ADMINISTRATOR SECURITY CHECK</p><h1 id="admin-auth-title">Verify administrator password</h1>' +
+      '<p class="account-admin-note" id="admin-auth-description">Enter your separate administrator password. Verification lasts 10 minutes.</p>' +
+      '<form id="admin-auth-form" class="account-register"><div><label class="field-label" for="admin-auth-password">Administrator password</label><input class="field" id="admin-auth-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></div>' +
+      '<p id="admin-auth-error" class="account-error" role="alert"></p><button class="btn-primary" id="admin-auth-submit" type="submit">Verify and continue</button>' +
+      '<button class="profile-logout" id="admin-auth-cancel" type="button">Cancel</button></form></div>';
+    document.body.appendChild(screen);
+    var form = document.getElementById('admin-auth-form');
+    var mode = 'verify';
+    document.getElementById('admin-auth-cancel').addEventListener('click', function () { screen.remove(); });
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      var errorNode = document.getElementById('admin-auth-error');
+      var button = document.getElementById('admin-auth-submit');
+      button.disabled = true; button.textContent = mode === 'verify' ? 'Verifying…' : 'Setting password…';
+      try {
+        if (mode === 'verify') {
+          var password = String(document.getElementById('admin-auth-password').value || '');
+          var response = await window.fetch(endpoint + '/api/admin/authenticate', {
+            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
+            body:JSON.stringify({password:password})
+          });
+          var payload = null; try { payload = await response.json(); } catch (error) {}
+          if (response.status === 409 && payload && payload.error === 'administrator_password_not_set') {
+            mode = 'enroll';
+            document.getElementById('admin-auth-title').textContent = 'Create administrator password';
+            document.getElementById('admin-auth-description').textContent = 'Your account has administrator access but no separate administrator password yet. Verify your Merdd account password, then create a distinct administrator password.';
+            form.querySelector('div').outerHTML = '<div><label class="field-label" for="admin-account-password">Current Merdd account password</label><input class="field" id="admin-account-password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></div>' +
+              '<div><label class="field-label" for="admin-auth-password">New administrator password</label><input class="field" id="admin-auth-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>' +
+              '<div><label class="field-label" for="admin-auth-confirm">Confirm administrator password</label><input class="field" id="admin-auth-confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>';
+            button.textContent = 'Set password and continue'; button.disabled = false;
+            return;
+          }
+          if (!response.ok) throw new Error(payload && payload.error || 'administrator_authentication_failed');
+          adminToken = payload.token || '';
+          adminTokenExpiresAt = Number(payload.expiresAt || 0) * 1000;
+        } else {
+          var accountPassword = String(document.getElementById('admin-account-password').value || '');
+          var adminPassword = String(document.getElementById('admin-auth-password').value || '');
+          var confirmPassword = String(document.getElementById('admin-auth-confirm').value || '');
+          if (adminPassword.length < 12 || adminPassword.length > 128 || adminPassword !== confirmPassword || adminPassword === accountPassword) {
+            throw new Error('invalid_administrator_password');
+          }
+          var enrollment = await window.fetch(endpoint + '/api/admin/enroll-password', {
+            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
+            body:JSON.stringify({accountPassword:accountPassword,adminPassword:adminPassword})
+          });
+          var enrollmentPayload = null; try { enrollmentPayload = await enrollment.json(); } catch (error) {}
+          if (!enrollment.ok) throw new Error(enrollmentPayload && enrollmentPayload.error || 'administrator_password_enrollment_failed');
+          var auth = await window.fetch(endpoint + '/api/admin/authenticate', {
+            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
+            body:JSON.stringify({password:adminPassword})
+          });
+          var authPayload = null; try { authPayload = await auth.json(); } catch (error) {}
+          if (!auth.ok) throw new Error(authPayload && authPayload.error || 'administrator_authentication_failed');
+          adminToken = authPayload.token || '';
+          adminTokenExpiresAt = Number(authPayload.expiresAt || 0) * 1000;
+        }
+        screen.remove();
+        showAdminPanel();
+      } catch (error) {
+        errorNode.textContent = error.message === 'invalid_administrator_password'
+          ? 'The administrator password must be at least 12 characters, match its confirmation, and differ from the account password.'
+          : error.message === 'rate_limited' ? 'Too many attempts. Wait before trying again.' : 'Password verification failed. Check the details and try again.';
+        button.disabled = false; button.textContent = mode === 'verify' ? 'Verify and continue' : 'Set password and continue';
+      }
+    });
+  }
+
   function showAdminPanel() {
     if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
     if (!adminToken || Date.now() >= adminTokenExpiresAt) {
       adminToken = ''; adminTokenExpiresAt = 0;
-      var adminPassword = window.prompt('Enter your separate administrator password. This verification lasts 10 minutes.');
-      if (adminPassword === null) return;
-      window.fetch(endpoint + '/api/admin/authenticate', {
-        method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
-        body:JSON.stringify({password:adminPassword})
-      }).then(async function (response) {
-        var payload = null; try { payload = await response.json(); } catch (error) {}
-        if (response.status === 409 && payload && payload.error === 'administrator_password_not_set') {
-          var accountPassword = window.prompt('You were recently promoted to administrator. Enter your current Merdd account password to create a separate administrator password.');
-          if (accountPassword === null) return;
-          var newAdminPassword = window.prompt('Create a separate administrator password (at least 12 characters).');
-          if (newAdminPassword === null) return;
-          var confirmAdminPassword = window.prompt('Confirm the new administrator password.');
-          if (confirmAdminPassword === null) return;
-          if (newAdminPassword.length < 12 || newAdminPassword.length > 128 || newAdminPassword !== confirmAdminPassword || newAdminPassword === accountPassword) {
-            throw new Error('invalid_administrator_password');
-          }
-          var enrollmentResponse = await window.fetch(endpoint + '/api/admin/enroll-password', {
-            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
-            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
-            body:JSON.stringify({accountPassword:accountPassword,adminPassword:newAdminPassword})
-          });
-          var enrollmentPayload = null; try { enrollmentPayload = await enrollmentResponse.json(); } catch (error) {}
-          if (!enrollmentResponse.ok) throw new Error(enrollmentPayload && enrollmentPayload.error || 'administrator_password_enrollment_failed');
-          response = await window.fetch(endpoint + '/api/admin/authenticate', {
-            method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
-            headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
-            body:JSON.stringify({password:newAdminPassword})
-          });
-          payload = null; try { payload = await response.json(); } catch (error) {}
-        }
-        if (!response.ok) throw new Error(payload && payload.error || 'administrator_authentication_failed');
-        adminToken = payload.token || '';
-        adminTokenExpiresAt = Number(payload.expiresAt || 0) * 1000;
-        showAdminPanel();
-      }).catch(function () { window.alert('Administrator authentication or password setup was not completed.'); });
+      showAdminAuthenticationDialog();
       return;
     }
     addStyles();
