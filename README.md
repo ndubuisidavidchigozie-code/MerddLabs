@@ -9,13 +9,15 @@ Merdd is an independent STEM learning platform created by David for Nigerian hig
 - Production branch: `main`
 - Build process: extracts `Merdd-Labs-v10-release-candidate.zip`, applies the verified deployment patches, and publishes the resulting `public/` directory.
 
-## Shared synchronization service
+## Research synchronization service
 
 - Cloudflare Worker: `merdd-lab-sync`
-- Durable Object: `LabRoom` using the existing SQLite namespace.
-- The Worker verifies the shared passcode, manages access sessions, and synchronizes supported shared records.
-- Research metadata and immutable, versioned manuscript chunks are supported. Other supported records include derivations, experiments, progress, quiz/game scores, and supported map/body runs.
-- Graph, Geometry, and Whiteboard work remain device-local.
+- Research is the only Merdd feature that synchronizes with the server.
+- Research metadata and revision history are stored in the dedicated Cloudflare D1 database `merdd-research`.
+- Manuscript versions and research attachments are designed for Cloudflare R2 object storage.
+- The existing Durable Object remains responsible for authenticated live connections and synchronization notifications during the transition.
+- All other Merdd modules remain device-local. They must not be added to the Research synchronization pipeline.
+- MERDD QUEST is deferred from the current release and is not part of this backend scope.
 - The existing secret and Durable Object bindings are retained across Worker deployments.
 
 ## Product scope
