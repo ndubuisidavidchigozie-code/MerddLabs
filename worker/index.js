@@ -290,7 +290,7 @@ export default {
       try {
         const bytes = await readBoundedBody(request, 12 * 1024);
         const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
-        const identity = await verifyGoogleIdToken(body.idToken, env);
+        const identity = await verifyGoogleIdToken(body.idToken, env, body.nonce);
         const registerResponse = await roomRequest(env, "/internal/identity/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
