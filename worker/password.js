@@ -1,6 +1,8 @@
 // Server-side Merdd password credentials.
 // Passwords are never persisted in plaintext. PBKDF2 is used with a unique random salt.
 // Keep the iteration count versioned so credentials can be upgraded deliberately.
+import { pbkdf2 } from "node:crypto";
+
 export const PASSWORD_ITERATIONS = 310000;
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -10,7 +12,7 @@ const HASH_BYTES = 32;
 function encodeBase64Url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
 }
 
 function decodeBase64Url(value) {
@@ -29,16 +31,21 @@ export function validateAccountPassword(password) {
   return typeof password === "string"
     && password.length >= PASSWORD_MIN_LENGTH
     && password.length <= PASSWORD_MAX_LENGTH
-    && !/[\u0000-\u001f\u007f]/.test(password);
+    && !/[\\u0000-\\u001f\\u007f]/.test(password);
 }
 
+// Use the Workers-supported Node.js crypto implementation for PBKDF2.
+// The stored format remains PBKDF2-SHA256 with the existing parameters.
 async function derive(password, salt, iterations) {
-  const material = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
-  );
-  return new Uint8Array(await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, HASH_BYTES * 8
-  ));
+  return new Promise((resolve, reject) => {
+    pbkdf2(password, salt, iterations, HASH_BYTES, "sha256", (error, derivedKey) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve(new Uint8Array(derivedKey));
+    });
+  });
 }
 
 export async function hashAccountPassword(password) {
@@ -50,16 +57,8 @@ export async function hashAccountPassword(password) {
   let stage = "secure_random_salt";
   try {
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-    stage = "pbkdf2_key_import";
-    const material = await crypto.subtle.importKey(
-      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
-    );
     stage = "pbkdf2_sha256_derive";
-    const hash = new Uint8Array(await crypto.subtle.deriveBits(
-      { name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS },
-      material,
-      HASH_BYTES * 8
-    ));
+    const hash = await derive(password, salt, PASSWORD_ITERATIONS);
     stage = "credential_encoding";
     return {
       salt: encodeBase64Url(salt),
