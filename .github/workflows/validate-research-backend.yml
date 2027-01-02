@@ -21,6 +21,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Inspect Research workspace implementation in release archive
+        run: |
+          python3 - <<'PY'
+          import zipfile, re
+          z=zipfile.ZipFile('Merdd-Labs-v10-release-candidate.zip')
+          names=[n for n in z.namelist() if n.lower().endswith(('.js','.html','.css'))]
+          print('SOURCE FILES', len(names))
+          terms=[b'research-read',b'research-pdf',b'exportPdf',b'jsPDF',b'printResearch',b'data-action',b'pdf']
+          for name in names:
+              data=z.read(name)
+              hits=[t.decode() for t in terms if t.lower() in data.lower()]
+              if hits and ('research' in name.lower() or any(t in hits for t in ['research-read','research-pdf','exportPdf','printResearch'])):
+                  print('\\nFILE',name,'MATCHES',hits)
+                  s=data.decode('utf-8','replace')
+                  for pattern in [r'research-read',r'research-pdf',r'exportPdf',r'printResearch']:
+                      for m in list(re.finditer(pattern,s,re.I))[:4]:
+                          print(s[max(0,m.start()-700):min(len(s),m.end()+1100)].replace('\\n',' ')[:2000])
+          PY
       - name: Check Worker JavaScript syntax
         run: |
           node --check worker/index.js
