@@ -1,4 +1,4 @@
-name: Validate Research backend
+name: Validate Research backend and workspace
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
     paths:
       - 'worker/**'
       - 'tests/research-backend.test.js'
+      - 'deployment/patch-research-reader-pdf-fix.py'
+      - 'deployment/validate-research-reader-pdf.js'
+      - 'Merdd-Labs-v10-release-candidate.zip'
       - '.github/workflows/validate-research-backend.yml'
       - 'README.md'
   workflow_dispatch:
@@ -18,35 +21,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Inspect Research workspace implementation in release archive
+      - name: Apply and validate Research workspace fixes
         run: |
-          python3 - <<'PY'
-          import zipfile, re
-          z=zipfile.ZipFile('Merdd-Labs-v10-release-candidate.zip')
-          names=[n for n in z.namelist() if n.lower().endswith(('.js','.html','.css'))]
-          print('SOURCE FILES', len(names))
-          terms=[b'research-read',b'research-pdf',b'exportPdf',b'jsPDF',b'printResearch',b'research-open',b'research-download-pdf',b'research-close-reader',b'pdf']
-          for name in names:
-              data=z.read(name)
-              hits=[t.decode() for t in terms if t.lower() in data.lower()]
-              if hits and ('research' in name.lower() or any(t in hits for t in ['research-read','research-pdf','exportPdf','printResearch'])):
-                  print('\\nFILE',name,'MATCHES',hits)
-                  s=data.decode('utf-8','replace')
-                  for pattern in [r'research-open',r'research-download-pdf',r'research-close-reader',r'research-read',r'research-pdf',r'exportPdf',r'printResearch']:
-                      for m in list(re.finditer(pattern,s,re.I))[:4]:
-                          print(s[max(0,m.start()-700):min(len(s),m.end()+1100)].replace('\\n',' ')[:2000])
-          for name in names:
-              if name.endswith('/modules/research-pdf.js'):
-                  print('\\n===== FULL research-pdf.js =====\\n'+z.read(name).decode('utf-8','replace'))
-              if name.endswith('/modules/research.js'):
-                  s=z.read(name).decode('utf-8','replace')
-                  print('\\n===== RESEARCH MODULE TAIL =====\\n'+s[-9000:])\n                  for marker in ["research-open", "research-download-pdf", "function renderReader", "function addPdfActions"]:
-                      at=s.find(marker)
-                      if at >= 0: print('\\n===== '+marker+' =====\\n'+s[max(0,at-300):at+7000])
-          PY
+          set -eu
+          rm -rf /tmp/merdd-release
+          mkdir -p /tmp/merdd-release
+          unzip -q Merdd-Labs-v10-release-candidate.zip -d /tmp/merdd-release
+          PUBLIC_DIR="$(find /tmp/merdd-release -type f -path '*/public/index.html' -print -quit | xargs dirname)"
+          test -n "$PUBLIC_DIR"
+          python3 deployment/patch-research-reader-pdf-fix.py "$PUBLIC_DIR"
+          node --check "$PUBLIC_DIR/modules/research.js"
+          node --check "$PUBLIC_DIR/modules/research-pdf.js"
+          node deployment/validate-research-reader-pdf.js "$PUBLIC_DIR"
       - name: Check Worker JavaScript syntax
         run: |
           node --check worker/index.js
