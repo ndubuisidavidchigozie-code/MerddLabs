@@ -429,6 +429,7 @@ export class LabRoom extends DurableObject {
         const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
         if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
         const now = Date.now();
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE window_started_at < ?", now - (ACCESS_WINDOW_MS * 2));
         const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM admin_password_attempts WHERE client_hash=?", clientHash).toArray()[0];
         const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
         const attempts = sameWindow ? Number(prior.attempts) : 0;
