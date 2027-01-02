@@ -271,10 +271,14 @@ export class LabRoom extends DurableObject {
       const bytes = await readBoundedBody(request);
       const { record, serialized, baseRevision } = parseAndValidateRecord(bytes);
       assertRecordPermission(record, request);
+      const previousRow = record.deleted === true
+        ? this.ctx.storage.sql.exec("SELECT json FROM records WHERE kind=? AND id=?", record.kind, record.id).toArray()[0]
+        : null;
+      const previousRecord = previousRow ? JSON.parse(previousRow.json) : null;
       this.consumeWriteBudget(safeClientHash(request), 1);
       const { accepted, changed } = this.storeRecord(record, serialized, baseRevision);
       if (changed) {
-        if (record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", record.id, null, record);
+        if (record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", record.id, previousRecord, record);
         this.broadcast(accepted);
       }
       return jsonResponse(accepted, 200);
@@ -514,10 +518,14 @@ export class LabRoom extends DurableObject {
           }
           try {
             assertRecordPermission(entry.record, request);
+            const previousRow = entry.record.deleted === true
+              ? this.ctx.storage.sql.exec("SELECT json FROM records WHERE kind=? AND id=?", entry.record.kind, entry.record.id).toArray()[0]
+              : null;
+            const previousRecord = previousRow ? JSON.parse(previousRow.json) : null;
             const { accepted, changed } = this.storeRecord(entry.record, entry.serialized, entry.baseRevision);
             results[index] = { ok: true, ...accepted };
             if (changed) {
-              if (entry.record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", entry.record.id, null, entry.record);
+              if (entry.record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", entry.record.id, previousRecord, entry.record);
               changedMessages.push(accepted);
             }
           } catch (error) {
