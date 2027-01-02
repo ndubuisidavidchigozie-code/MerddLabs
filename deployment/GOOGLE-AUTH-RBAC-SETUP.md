@@ -54,3 +54,11 @@ The administrator's own uploaded profile image is center-cropped in the browser 
 - Verify audit rows contain the actor and the pre-/post-action values.
 - Configure the Worker variables/secrets and deploy the Worker before deploying the Pages frontend.
 - Keep production on the previous release until all gates pass.
+
+## Password credential work (in progress)
+
+Merdd account passwords and administrator passwords are separate credentials. Every account creates and confirms a Merdd account password for cross-device password sign-in. The initial owner administrator also creates and confirms a separate administrator password during owner-only bootstrap; student accounts do not receive administrator credentials. Google subject and verified email remain uniquely bound to one permanent Merdd account. Password sign-in must resolve that existing account and must never create a second account. Administrator password verification must issue a short-lived, separately scoped administrator-authentication session; ordinary account sessions must not authorize administrator endpoints.
+
+`worker/password.js` now contains server-side PBKDF2-SHA256 credential primitives (310,000 iterations, unique 128-bit random salts, 256-bit derived keys, policy validation, and verification). The security test suite includes checks for unique salts, successful verification, wrong-password rejection, and invalid iteration rejection.
+
+**Not yet integrated:** database credential columns and migrations, registration/password sign-in routes, owner-only administrator-password enrollment, short-lived administrator step-up sessions, frontend forms, rate limiting for the new endpoints, and end-to-end/browser tests. Do not deploy or mark password authentication complete until these are implemented and tested. Password values must only be sent over HTTPS and must never appear in logs, audit records, or client-side persistent storage.
