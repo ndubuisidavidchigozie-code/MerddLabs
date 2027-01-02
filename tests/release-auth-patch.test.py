@@ -78,6 +78,30 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         print(personalization.stderr, file=sys.stderr)
         raise SystemExit(personalization.returncode)
 
+    projectile_lab = (public / "modules" / "projectile-lab.js").read_text(encoding="utf-8")
+    projectile_content = (public / "modules" / "projectile-content.js").read_text(encoding="utf-8")
+    pendulum_lab = (public / "modules" / "pendulum-lab.js").read_text(encoding="utf-8")
+    pendulum_content = (public / "modules" / "pendulum-content.js").read_text(encoding="utf-8")
+    wave_lab = (public / "modules" / "wave-lab.js").read_text(encoding="utf-8")
+    wave_content = (public / "modules" / "wave-content.js").read_text(encoding="utf-8")
+    for name, source in [
+        ("Projectile lab", projectile_lab),
+        ("Projectile content", projectile_content),
+        ("Pendulum lab", pendulum_lab),
+        ("Pendulum content", pendulum_content),
+        ("Wave lab", wave_lab),
+        ("Wave content", wave_content),
+    ]:
+        if re.search(r"practice|quiz", source, re.I):
+            raise SystemExit(name + " still contains a standalone practice-question feature")
+    if re.search(r"challenge|practice|quiz", projectile_lab + projectile_content, re.I):
+        raise SystemExit("Projectile challenge/question system remains in Merdd 1.0")
+    if re.search(r"challenge|practice|quiz", pendulum_lab + pendulum_content, re.I):
+        raise SystemExit("Pendulum challenge/question system remains in Merdd 1.0")
+    if "renderGuided" not in projectile_lab or "renderGuided" not in pendulum_lab or "renderGuided" not in wave_lab:
+        raise SystemExit("Removing question panels damaged a guided simulation workflow")
+    if "Content.challenges" not in wave_lab or "challenges:" not in wave_content:
+        raise SystemExit("Wave lab's non-question simulation tasks were unintentionally removed")
     anatomy = (public / "modules" / "anatomy.js").read_text(encoding="utf-8")
     science_ui = (public / "modules" / "science-ui.js").read_text(encoding="utf-8")
     science_engine = (public / "modules" / "science-engine.js").read_text(encoding="utf-8")
