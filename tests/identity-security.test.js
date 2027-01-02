@@ -221,7 +221,7 @@ test("the v10 release patcher installs the authenticated Worker modules and sets
   for (const source of ["index.js", "lab-room.js", "identity.js", "password.js"]) {
     assert.ok(releasePatcher.includes('("' + source + '",'));
   }
-  assert.ok(releasePatcher.includes('syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"'));
+  assert.ok(releasePatcher.includes('os.environ.get("MERDD_WORKER_URL"'));
   assert.ok(releasePatcher.includes('MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"'));
   assert.ok(releasePatcher.includes('MERDD_OWNER_EMAIL = "david35ij@gmail.com"'));
   assert.ok(!releasePatcher.includes("MERDD_ADMIN_BOOTSTRAP_CODE ="));
