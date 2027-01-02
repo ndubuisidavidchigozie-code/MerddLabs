@@ -8,7 +8,7 @@ const room = readFileSync(new URL("../worker/lab-room.js", import.meta.url), "ut
 test("Google authentication verifies identity before issuing a user-bound session", () => {
   assert.ok(worker.includes("verifyGoogleIdToken(body.idToken, env, body.nonce)"));
   assert.ok(worker.includes("issueSessionToken(env, registered.user)"));
-  assert.ok(worker.includes("sub: user.id"));
+  assert.ok(worker.includes("claims.sub = user.id"));
 });
 
 test("every signed-in request resolves the current persistent account state", () => {
