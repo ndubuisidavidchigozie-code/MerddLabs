@@ -89,3 +89,33 @@ CREATE TABLE IF NOT EXISTS research_idempotency (
 
 CREATE INDEX IF NOT EXISTS idx_research_idempotency_expiry
   ON research_idempotency(expires_at);
+
+-- Compatibility layer for the current Research sync client. Mutable manifests stay in D1;
+-- immutable manuscript chunks are stored as R2 objects with D1 pointers.
+CREATE TABLE IF NOT EXISTS research_sync_records (
+  kind TEXT NOT NULL CHECK (kind = 'research'),
+  id TEXT NOT NULL,
+  json TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK (revision >= 0),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(kind, id)
+);
+
+CREATE TABLE IF NOT EXISTS research_sync_chunks (
+  kind TEXT NOT NULL CHECK (kind = 'research-doc'),
+  id TEXT NOT NULL,
+  object_key TEXT NOT NULL UNIQUE,
+  sha256 TEXT NOT NULL,
+  byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(kind, id)
+);
+
+CREATE TABLE IF NOT EXISTS research_migrations (
+  migration_key TEXT PRIMARY KEY,
+  status TEXT NOT NULL CHECK (status IN ('pending','running','complete','failed')),
+  cursor INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  error_code TEXT
+);
