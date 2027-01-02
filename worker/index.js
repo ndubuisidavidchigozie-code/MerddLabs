@@ -1,0 +1,267 @@
+import { LabRoom } from "./lab-room.js";
+
+export { LabRoom };
+
+const MAX_RECORD_BYTES = 128 * 1024;
+const MAX_REQUEST_BYTES = MAX_RECORD_BYTES + 1024;
+const MAX_BATCH_REQUEST_BYTES = 512 * 1024;
+const ALLOWED_METHODS = "GET, POST, OPTIONS";
+const ALLOWED_HEADERS = "Authorization, Content-Type";
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_ISSUER = "merdd-labs";
+
+function securityHeaders(headers = new Headers()) {
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  headers.set("Cache-Control", "no-store");
+  return headers;
+}
+
+function jsonResponse(payload, status, origin = null, extraHeaders = {}) {
+  const headers = securityHeaders(new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    ...extraHeaders,
+  }));
+  if (origin) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Expose-Headers", "Retry-After");
+    headers.set("Vary", "Origin");
+  }
+  return new Response(JSON.stringify(payload), { status, headers });
+}
+
+function configuredOrigin(env) {
+  const value = env.MERDD_ALLOWED_ORIGIN;
+  if (typeof value !== "string" || value.length === 0 || value.includes("*")) return null;
+  try {
+    const url = new URL(value);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin !== value) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function originDecision(request, env) {
+  const requestOrigin = request.headers.get("Origin");
+  const allowOrigin = configuredOrigin(env);
+  if (requestOrigin !== null && (allowOrigin === null || requestOrigin !== allowOrigin)) {
+    return { ok: false, allowOrigin: null };
+  }
+  return { ok: true, allowOrigin: requestOrigin !== null ? allowOrigin : null };
+}
+
+async function readBoundedBody(request, maxBytes) {
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (!Number.isSafeInteger(parsedLength) || parsedLength < 0) {
+      throw new HttpError(400, "bad_request");
+    }
+    if (parsedLength > maxBytes) throw new HttpError(413, "payload_too_large");
+  }
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new HttpError(413, "payload_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+class HttpError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function isJsonRequest(request) {
+  const contentType = request.headers.get("Content-Type") || "";
+  return /^application\/json(?:\s*;|$)/i.test(contentType);
+}
+
+function constantTimeEqual(candidate, secret) {
+  if (typeof secret !== "string" || secret.length === 0 || typeof candidate !== "string") return false;
+  const length = Math.max(candidate.length, secret.length);
+  let diff = candidate.length ^ secret.length;
+  for (let i = 0; i < length; i += 1) {
+    diff |= (candidate.charCodeAt(i) || 0) ^ (secret.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function bearerToken(header) {
+  if (typeof header !== "string") return "";
+  const match = /^Bearer ([^\s]+)$/i.exec(header);
+  return match ? match[1] : "";
+}
+
+function sessionTokenFromSocket(request) {
+  const protocols = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((part) => part.trim());
+  return protocols[0] === "merdd-session" ? protocols[1] || "" : "";
+}
+
+function base64UrlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function base64UrlDecode(value) {
+  const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function sessionKey(env) {
+  const secret = env.MERDD_SESSION_SECRET;
+  if (typeof secret !== "string" || secret.length < 32) throw new Error("session_secret_unavailable");
+  return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+async function issueSessionToken(env) {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", iat: issuedAt, exp: issuedAt + SESSION_TTL_SECONDS };
+  const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify(claims)));
+  const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), new TextEncoder().encode(payload));
+  return { token: payload + "." + base64UrlEncode(new Uint8Array(signature)), expiresAt: claims.exp };
+}
+
+async function verifySessionToken(token, env) {
+  try {
+    if (typeof token !== "string" || token.length > 2048) return null;
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const payloadBytes = base64UrlDecode(parts[0]);
+    const claims = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes));
+    const now = Math.floor(Date.now() / 1000);
+    if (!claims || claims.iss !== SESSION_ISSUER || claims.aud !== "merdd-labs-app" || !Number.isInteger(claims.exp) || claims.exp <= now || !Number.isInteger(claims.iat) || claims.iat > now + 60) return null;
+    const valid = await crypto.subtle.verify("HMAC", await sessionKey(env), base64UrlDecode(parts[1]), new TextEncoder().encode(parts[0]));
+    return valid ? claims : null;
+  } catch {
+    return null;
+  }
+}
+
+async function hashClientIp(request, env) {
+  // The raw platform-provided IP is read only transiently and is never forwarded or stored.
+  // A keyed hash (HMAC with the session secret) cannot be reversed by trying every possible IPv4 address.
+  const rawIp = request.headers.get("CF-Connecting-IP") || "unknown";
+  const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), new TextEncoder().encode("ip-hash-v1:" + rawIp));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function withCorsAndSecurity(response, origin) {
+  // A 101 response carries a live WebSocket and must be returned without reconstruction.
+  if (response.status === 101) return response;
+  const headers = securityHeaders(new Headers(response.headers));
+  if (origin) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Expose-Headers", "Retry-After");
+    headers.set("Vary", "Origin");
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function roomStub(env) {
+  const id = env.MERDD_ROOM.idFromName("merdd-lab-shared-room");
+  return env.MERDD_ROOM.get(id);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const decision = originDecision(request, env);
+    if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
+
+    if (request.method === "OPTIONS") {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live"].includes(url.pathname)) {
+        return jsonResponse({ error: "origin_not_allowed" }, 403);
+      }
+      const headers = securityHeaders(new Headers({
+        "Access-Control-Allow-Origin": decision.allowOrigin,
+        "Access-Control-Allow-Methods": ALLOWED_METHODS,
+        "Access-Control-Allow-Headers": ALLOWED_HEADERS,
+        "Access-Control-Max-Age": "600",
+        "Vary": "Origin",
+      }));
+      return new Response(null, { status: 204, headers });
+    }
+
+    if (url.pathname === "/api/health") {
+      if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, OPTIONS" });
+      return jsonResponse({ ok: true, service: "merdd-lab-sync" }, 200, decision.allowOrigin);
+    }
+
+    if (url.pathname === "/api/access") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (typeof env.MERDD_PUBLISH_CODE !== "string" || env.MERDD_PUBLISH_CODE.length === 0 || typeof env.MERDD_SESSION_SECRET !== "string" || env.MERDD_SESSION_SECRET.length < 32) {
+        return jsonResponse({ error: "access_unavailable" }, 503, decision.allowOrigin);
+      }
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      let body;
+      let ipHash;
+      try {
+        body = await readBoundedBody(request, 2048);
+        ipHash = await hashClientIp(request, env);
+      } catch (error) {
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "bad_request" }, 400, decision.allowOrigin);
+      }
+      let payload;
+      try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)); }
+      catch { return jsonResponse({ error: "bad_request" }, 400, decision.allowOrigin); }
+      const code = payload && typeof payload.code === "string" && payload.code.length <= 128 ? payload.code : "";
+      const valid = constantTimeEqual(code, env.MERDD_PUBLISH_CODE);
+      try {
+        const limitResponse = await roomStub(env).fetch("https://room.internal/api/access-attempt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
+          body: JSON.stringify({ valid }),
+        });
+        if (limitResponse.status === 429) return jsonResponse({ error: "rate_limited" }, 429, decision.allowOrigin, { "Retry-After": limitResponse.headers.get("Retry-After") || "900" });
+        if (!limitResponse.ok) return jsonResponse({ error: "backend_unavailable" }, 503, decision.allowOrigin);
+      } catch {
+        return jsonResponse({ error: "backend_unavailable" }, 503, decision.allowOrigin);
+      }
+      if (!valid) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+      try {
+        return jsonResponse({ ok: true, ...await issueSessionToken(env) }, 200, decision.allowOrigin);
+      } catch {
+        return jsonResponse({ error: "access_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/session") {
+      if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, OPTIONS" });
+      const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
+      if (!claims) return jsonResponse --- TRUNCATED --- 14,846 chars
