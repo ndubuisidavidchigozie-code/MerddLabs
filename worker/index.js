@@ -1,4 +1,5 @@
 import { LabRoom } from "./lab-room.js";
+import { verifyGoogleIdToken, IdentityError } from "./identity.js";
 
 export { LabRoom };
 
@@ -144,9 +145,9 @@ async function sessionKey(env) {
   return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-async function issueSessionToken(env) {
+async function issueSessionToken(env, user) {
   const issuedAt = Math.floor(Date.now() / 1000);
-  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", iat: issuedAt, exp: issuedAt + SESSION_TTL_SECONDS };
+  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", sub: user.id, iat: issuedAt, exp: issuedAt + SESSION_TTL_SECONDS };
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify(claims)));
   const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), new TextEncoder().encode(payload));
   return { token: payload + "." + base64UrlEncode(new Uint8Array(signature)), expiresAt: claims.exp };
@@ -196,6 +197,28 @@ function roomStub(env) {
   const id = env.MERDD_ROOM.idFromName("merdd-lab-shared-room");
   return env.MERDD_ROOM.get(id);
 }
+async function roomRequest(env, path, init = {}) {
+  return roomStub(env).fetch("https://room.internal" + path, init);
+}
+
+async function currentUser(env, token) {
+  const claims = await verifySessionToken(token, env);
+  if (!claims || typeof claims.sub !== "string") return null;
+  try {
+    const response = await roomRequest(env, "/internal/identity/by-id?id=" + encodeURIComponent(claims.sub));
+    if (!response.ok) return null;
+    const payload = await response.json();
+    if (!payload.user || payload.user.state !== "ACTIVE") return null;
+    return payload.user;
+  } catch {
+    return null;
+  }
+}
+
+function identityHeaders(user) {
+  return { "X-Merdd-User-Id": user.id, "X-Merdd-User-Role": user.role };
+}
+
 
 export default {
   async fetch(request, env) {
@@ -204,7 +227,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/auth/google", "/api/admin/users", "/api/admin/audit"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -261,20 +284,73 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/auth/google") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      try {
+        const bytes = await readBoundedBody(request, 12 * 1024);
+        const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
+        const identity = await verifyGoogleIdToken(body.idToken, env);
+        const registerResponse = await roomRequest(env, "/internal/identity/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            identity, displayName: body.displayName, avatarId: body.avatarId,
+            bootstrapCode: body.bootstrapCode
+          })
+        });
+        const registered = await registerResponse.json();
+        if (!registerResponse.ok) return jsonResponse({ error: registered.error || "registration_failed" }, registerResponse.status, decision.allowOrigin);
+        const session = await issueSessionToken(env, registered.user);
+        return jsonResponse({ ok: true, user: registered.user, token: session.token, expiresAt: session.expiresAt, existing: !!registered.existing }, 200, decision.allowOrigin);
+      } catch (error) {
+        if (error instanceof IdentityError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
     if (url.pathname === "/api/session") {
       if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, OPTIONS" });
+      const user = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+      if (!user) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
       const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
-      if (!claims) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
-      return jsonResponse({ ok: true, expiresAt: claims.exp }, 200, decision.allowOrigin);
+      return jsonResponse({ ok: true, user, expiresAt: claims.exp }, 200, decision.allowOrigin);
+    }
+
+    if (url.pathname === "/api/admin/users" || url.pathname === "/api/admin/audit") {
+      if (request.method !== "GET" && request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, POST, OPTIONS" });
+      const actor = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+      if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403, decision.allowOrigin);
+      try {
+        if (url.pathname === "/api/admin/audit") {
+          if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin);
+          const response = await roomRequest(env, "/internal/identity/audit");
+          return withCorsAndSecurity(response, decision.allowOrigin);
+        }
+        if (request.method === "GET") {
+          const response = await roomRequest(env, "/internal/identity/list");
+          return withCorsAndSecurity(response, decision.allowOrigin);
+        }
+        const body = await readBoundedBody(request, 8192);
+        const payload = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(body));
+        const response = await roomRequest(env, "/internal/identity/admin", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...payload, actorUserId: actor.id })
+        });
+        return withCorsAndSecurity(response, decision.allowOrigin);
+      } catch {
+        return jsonResponse({ error: "identity_store_unavailable" }, 503, decision.allowOrigin);
+      }
     }
 
     if (url.pathname === "/api/records" || url.pathname === "/api/records/batch") {
       const isBatch = url.pathname === "/api/records/batch";
       if (request.method === "GET" && !isBatch) {
-        const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
-        if (!claims) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+        const user = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+        if (!user) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
         try {
-          const response = await roomStub(env).fetch("https://room.internal/api/records", { method: "GET" });
+          const response = await roomStub(env).fetch("https://room.internal/api/records", { method: "GET", headers: identityHeaders(user) });
           return withCorsAndSecurity(response, decision.allowOrigin);
         } catch {
           return jsonResponse({ error: "backend_unavailable" }, 503, decision.allowOrigin);
@@ -282,9 +358,8 @@ export default {
       }
       if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: isBatch ? "POST, OPTIONS" : "GET, POST, OPTIONS" });
       // The code itself never leaves the access endpoint; every read/write requires a signed session.
-      if (!await verifySessionToken(bearerToken(request.headers.get("Authorization")), env)) {
-        return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
-      }
+      const user = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+      if (!user) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
       if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
 
       let body;
@@ -303,6 +378,7 @@ export default {
           headers: {
             "Content-Type": "application/json",
             "X-Merdd-Client-IP-Hash": ipHash,
+            ...identityHeaders(user),
           },
           body,
         });
@@ -317,9 +393,8 @@ export default {
       if (!decision.allowOrigin || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return jsonResponse({ error: "websocket_required" }, 426, decision.allowOrigin);
       }
-      if (!await verifySessionToken(sessionTokenFromSocket(request), env)) {
-        return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
-      }
+      const liveUser = await currentUser(env, sessionTokenFromSocket(request));
+      if (!liveUser) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
       try {
         const response = await roomStub(env).fetch(request);
         if (response.status === 101) return response;
