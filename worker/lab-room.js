@@ -424,14 +424,16 @@ export class LabRoom extends DurableObject {
           this.ctx.storage.sql.exec("UPDATE merdd_users SET display_name=?, display_name_key=?, updated_at=? WHERE id=?", name, key, now, target.id);
         } else if (action === "DELETE_AND_BAN") {
           const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 240) : "Access revoked by administrator";
-          this.ctx.storage.sql.exec(
-            "INSERT INTO merdd_banned_identities (email,google_sub,reason,banned_by,created_at) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET google_sub=excluded.google_sub,reason=excluded.reason,banned_by=excluded.banned_by,created_at=excluded.created_at",
-            target.email, target.google_sub, reason, actor.id, now
-          );
-          this.writeAudit(actor.id, "ACCOUNT_DELETED_AND_BANNED", "USER", target.id, before, {
-            email: target.email, googleSub: target.google_sub, banned: true, reason
+          this.ctx.storage.transactionSync(() => {
+            this.ctx.storage.sql.exec(
+              "INSERT INTO merdd_banned_identities (email,google_sub,reason,banned_by,created_at) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET google_sub=excluded.google_sub,reason=excluded.reason,banned_by=excluded.banned_by,created_at=excluded.created_at",
+              target.email, target.google_sub, reason, actor.id, now
+            );
+            this.writeAudit(actor.id, "ACCOUNT_DELETED_AND_BANNED", "USER", target.id, before, {
+              email: target.email, googleSub: target.google_sub, banned: true, reason
+            });
+            this.ctx.storage.sql.exec("DELETE FROM merdd_users WHERE id=?", target.id);
           });
-          this.ctx.storage.sql.exec("DELETE FROM merdd_users WHERE id=?", target.id);
           return jsonResponse({ ok: true, deleted: true, banned: true, email: target.email }, 200);
         }
         const updated = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", target.id).toArray()[0];
