@@ -298,10 +298,7 @@ def remove_quest_surfaces():
 
     home = read("modules/home.js")
     home = re.sub(r"'<button[^>]*data-view=\"(?:quiz|practice|mistake-bank)\"[^>]*>.*?</button>'\s*\+", "", home, flags=re.S)
-                  "", home, flags=re.S)
-    home = re.sub(r"'<button class=\"feature-card card qb-entry-card\"[^>]*data-action=\"question-manager-open\".*?</button>'\s*\+",
-    home = re.sub(r"'<button[^>]*data-view=\"(?:quiz|practice|mistake-bank)\"[^>]*>.*?</button>'\\s*\\+", "", home, flags=re.S)
-                  "", home, flags=re.S)
+    home = re.sub(r"'<button class=\"feature-card card qb-entry-card\"[^>]*data-action=\"question-manager-open\".*?</button>'\s*\+", "", home, flags=re.S)
     home = home.replace(
         "'DAVID &amp; MERCY · STEM WORKSPACE'",
         "'YOUR PERSONAL WORKSPACE'"
