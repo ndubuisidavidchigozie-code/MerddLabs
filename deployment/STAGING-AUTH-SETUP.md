@@ -8,7 +8,7 @@ This environment is isolated from production.
 - Google OAuth client ID: `727015639349-muqrqk29hbcgcjoauivjmi0q08491oik.apps.googleusercontent.com`
 - Durable Object binding: `MERDD_ROOM` (SQLite class `LabRoom`, migration tag `staging-v1`)
 
-The Pages project only creates preview deployments for the authentication branch. Its production branch remains `main`; production build and environment variables are not changed by this staging setup. The branch-only build step applies `deployment/patch-google-auth.py` using the preview environment variables.
+The Pages preview build installs Pillow for the avatar sprite patcher and only runs the authentication patch on the staging branch. The Pages project only creates preview deployments for the authentication branch. Its production branch remains `main`; production build and environment variables are not changed by this staging setup. The branch-only build step applies `deployment/patch-google-auth.py` using the preview environment variables.
 
 ## Required Worker secrets
 
