@@ -471,7 +471,12 @@ def remove_atlas_quiz():
     )
 
     if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", maps, re.I):
-        raise SystemExit("Question-based Atlas code remains in modules/maps.js")
+        remaining = [
+            f"{index + 1}: {line.strip()}"
+            for index, line in enumerate(maps.splitlines())
+            if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", line, re.I)
+        ]
+        raise SystemExit("Question-based Atlas code remains in modules/maps.js: " + " || ".join(remaining[:12]))
     write("modules/maps.js", maps)
 
     css = read("maps.css")
