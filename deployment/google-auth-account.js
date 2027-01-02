@@ -64,8 +64,8 @@
       .account-admin-user-main strong{display:block;overflow-wrap:anywhere}
       .account-admin-user-main small{display:block;color:#94a3b8;overflow-wrap:anywhere;margin-top:3px}
       .account-admin-user-actions{display:flex;gap:6px;flex-wrap:wrap}
-      .account-admin-user-actions button,.account-admin-toolbar button{border:1px solid rgba(148,163,184,.24);border-radius:10px;padding:8px 10px;background:#17243a;color:#dbeafe;cursor:pointer;font-size:.75rem}
-      .account-admin-danger{border-color:rgba(248,113,113,.45)!important;color:#fecaca!important}
+      .account-admin-user-actions button,.account-admin-toolbar button,.account-admin-avatar-select{border:1px solid rgba(148,163,184,.24);border-radius:10px;padding:8px 10px;background:#17243a;color:#dbeafe;cursor:pointer;font-size:.75rem}
+      .account-admin-avatar-select{max-width:130px;border:1px solid rgba(148,163,184,.24);border-radius:10px;padding:7px;background:#17243a;color:#dbeafe;font-size:.72rem}\n      .account-admin-danger{border-color:rgba(248,113,113,.45)!important;color:#fecaca!important}
       .account-admin-status{font-size:.68rem;color:#9bb0c9;margin-top:3px}
       .account-admin-close{float:right;border:0;background:transparent;color:#cbd5e1;font-size:1.3rem;cursor:pointer}
       .account-admin-note{color:#94a3b8;font-size:.78rem;line-height:1.5}
@@ -126,7 +126,7 @@
           administrator_verification_required:'The administrator verification code is incorrect or not configured.',
           display_name_taken:'That display name is already in use. Choose another.',
           email_already_registered:'This email is already linked to another account. Contact an administrator.',
-          account_not_found:'Account not found. Start registration again.'
+          account_not_found:'Account not found. Start registration again.',\n          account_banned:'This Google account has been blocked from Merdd by an administrator.'
         };
         showError(messages[result.payload && result.payload.error] || 'Sign-in failed. Check your connection and try again.');
         return;
@@ -278,6 +278,11 @@
   function adminError(message) {
     var node = document.getElementById('merdd-admin-error'); if (node) node.textContent = message || '';
   }
+  function avatarSelect(user) {
+    return '<select class="account-admin-avatar-select" data-admin-avatar="' + escapeHtml(user.id) + '" aria-label="Change avatar for ' + escapeHtml(user.displayName) + '">' +
+      avatars.map(function (item) { return '<option value="' + item[0] + '"' + (item[0] === user.avatarId ? ' selected' : '') + '>' + item[1] + '</option>'; }).join('') +
+      '</select>';
+  }
   function loadAdminData() {
     var usersNode = document.getElementById('merdd-admin-users');
     var blockedNode = document.getElementById('merdd-admin-blocked');
@@ -290,6 +295,7 @@
         return '<article class="account-admin-user">' + avatarMarkup(user,true) +
           '<div class="account-admin-user-main"><strong>' + escapeHtml(user.displayName) + '</strong><small>' + escapeHtml(user.email) + '</small><div class="account-admin-status">' + escapeHtml(user.role) + ' · ' + escapeHtml(user.state) + (protectedOwner ? ' · OWNER' : '') + '</div></div>' +
           '<div class="account-admin-user-actions">' +
+          (!protectedOwner ? avatarSelect(user) : '') +
           (user.id !== activeUser.id && !protectedOwner ? '<button type="button" data-admin-delete="' + escapeHtml(user.id) + '" class="account-admin-danger">Delete + ban</button>' : '') +
           (user.id !== activeUser.id && !protectedOwner && user.state === 'ACTIVE' ? '<button type="button" data-admin-suspend="' + escapeHtml(user.id) + '">Suspend</button>' : '') +
           (user.id !== activeUser.id && !protectedOwner && user.state === 'SUSPENDED' ? '<button type="button" data-admin-restore="' + escapeHtml(user.id) + '">Restore</button>' : '') +
@@ -304,6 +310,16 @@
       usersNode.textContent = 'Could not load accounts.'; blockedNode.textContent = 'Could not load blocked identities.';
       adminError(error.message === 'administrator_required' ? 'Administrator access is no longer active. Sign in again.' : 'Unable to load administration data. Check your connection.');
     });
+  }
+  function handleAdminAvatarChange(event) {
+    var select = event.target.closest('[data-admin-avatar]');
+    if (!select) return;
+    var targetUserId = select.getAttribute('data-admin-avatar');
+    var avatarId = select.value;
+    select.disabled = true;
+    api('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'CHANGE_AVATAR',targetUserId:targetUserId,avatarId:avatarId})})
+      .then(function () { adminError('Account avatar updated.'); loadAdminData(); })
+      .catch(function () { adminError('The avatar could not be updated. Refresh and try again.'); select.disabled = false; });
   }
   function handleAdminPanelClick(event) {
     var actionButton = event.target.closest('[data-admin-delete],[data-admin-suspend],[data-admin-restore],[data-admin-promote],[data-admin-revoke]');
@@ -385,5 +401,6 @@
   }
   function clear() { activeUser = null; pendingCredential = ''; nonce = ''; storageClear(); var button=document.getElementById('merdd-admin-open'); if(button)button.remove(); }
   document.addEventListener('click',handleAdminPanelClick);
+  document.addEventListener('change',handleAdminAvatarChange);
   M.Account = {start:start, current:current, clear:clear, avatars:avatars.slice(), showAdminPanel:showAdminPanel};
 }());
