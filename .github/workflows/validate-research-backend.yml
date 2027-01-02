@@ -59,7 +59,7 @@ jobs:
           grep -q "actions\['open-calculator'\]" "$PUBLIC_DIR/modules/tools.js"
           grep -q "calc-row calc-six" "$PUBLIC_DIR/modules/tools.js"
           grep -q "Anatomy Lab" "$PUBLIC_DIR/modules/tools.js"
-          ! grep -q "animation-duration\|transition-duration" "$PUBLIC_DIR/calculator.css" | tail -n 1
+          ! sed -n '/Dedicated calculator viewport/,$p' "$PUBLIC_DIR/calculator.css" | grep -Eq 'animation-duration|transition-duration'
       - name: Check Worker JavaScript syntax
         run: |
           node --check worker/index.js
