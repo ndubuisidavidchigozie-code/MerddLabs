@@ -222,8 +222,8 @@ test("the v10 release patcher installs the authenticated Worker modules and sets
     assert.ok(releasePatcher.includes('("' + source + '",'));
   }
   assert.ok(releasePatcher.includes('os.environ.get("MERDD_WORKER_URL"'));
-  assert.ok(releasePatcher.includes('MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"'));
-  assert.ok(releasePatcher.includes('MERDD_OWNER_EMAIL = "david35ij@gmail.com"'));
+  assert.ok(releasePatcher.includes('os.environ.get("MERDD_ALLOWED_ORIGIN"'));
+  assert.ok(releasePatcher.includes('os.environ.get("MERDD_OWNER_EMAIL"'));
   assert.ok(!releasePatcher.includes("MERDD_ADMIN_BOOTSTRAP_CODE ="));
   assert.ok(!releasePatcher.includes("MERDD_SESSION_SECRET ="));
   assert.ok(!releasePatcher.includes("MERDD_PUBLISH_CODE ="));
