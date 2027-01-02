@@ -20,7 +20,7 @@ test("every signed-in request resolves the current persistent account state", ()
 test("administrator operations are role-gated in both Worker and Durable Object", () => {
   assert.match(worker, /actor\.role !== "ADMINISTRATOR"/);
   assert.match(room, /actor\.role !== "ADMINISTRATOR"/);
-  for (const action of ["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME"]) {
+  for (const action of ["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME","DELETE_AND_BAN"]) {
     assert.ok(room.includes(action), "missing action " + action);
   }
 });
@@ -35,6 +35,21 @@ test("Research deletion requires administrator role at the storage boundary and 
   assert.match(room, /actorRole !== "ADMINISTRATOR"/);
   assert.match(room, /PAPER_DELETED/);
   assert.match(room, /previousRecord/);
+});
+
+test("deleted accounts are permanently blocked by verified Google email and subject", () => {
+  assert.match(room, /CREATE TABLE IF NOT EXISTS merdd_banned_identities/);
+  assert.match(room, /account_banned/);
+  assert.match(room, /ACCOUNT_DELETED_AND_BANNED/);
+  assert.match(room, /DELETE_AND_BAN/);
+  assert.match(room, /google_sub = \?/);
+});
+
+test("administrator profile uploads are restricted to validated WebP data and stored as circular avatar data", () => {
+  assert.match(room, /internal\\/identity\\/avatar/);
+  assert.match(room, /data:image\\\\\/webp;base64/);
+  assert.match(room, /avatar_data/);
+  assert.match(worker, /api\\/admin\\/avatar/);
 });
 
 test("account and audit data persist in the Durable Object SQLite store", () => {
