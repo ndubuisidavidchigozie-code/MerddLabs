@@ -1,10 +1,17 @@
 from pathlib import Path
+import os
 import sys
 
 if len(sys.argv) != 2:
     raise SystemExit("usage: patch-google-auth.py <public-directory>")
 
 public = Path(sys.argv[1]).resolve()
+google_client_id = os.environ.get("MERDD_GOOGLE_CLIENT_ID", "727015639349-54v5ep9c5dtjp89r6c0ah7msgv1tf70r.apps.googleusercontent.com").strip()
+worker_url = os.environ.get("MERDD_WORKER_URL", "https://merdd-lab-sync.david35ij.workers.dev").strip().rstrip("/")
+allowed_origin = os.environ.get("MERDD_ALLOWED_ORIGIN", "https://merdd.pages.dev").strip().rstrip("/")
+owner_email = os.environ.get("MERDD_OWNER_EMAIL", "david35ij@gmail.com").strip().lower()
+if not google_client_id or not worker_url.startswith("https://") or not allowed_origin.startswith("https://") or not owner_email:
+    raise SystemExit("Invalid public OAuth, Worker URL, Pages origin, or owner email configuration")
 if not (public / "index.html").is_file():
     raise SystemExit(f"public/index.html not found in {public}")
 root = public.parent
@@ -49,7 +56,7 @@ config_text = config.read_text(encoding="utf-8")
 if "googleClientId:" not in config_text:
     config_text = config_text.replace(
         'appName: "merdd labs"',
-        'appName: "merdd labs",\n  googleClientId: "727015639349-54v5ep9c5dtjp89r6c0ah7msgv1tf70r.apps.googleusercontent.com"'
+        'appName: "merdd labs",\n  googleClientId: "' + google_client_id + '"'
     )
 config.write_text(config_text, encoding="utf-8")
 
@@ -157,7 +164,7 @@ for source_name, target_name in [
 wrangler_text = wrangler.read_text(encoding="utf-8")
 wrangler_text = wrangler_text.replace(
     'MERDD_ALLOWED_ORIGIN = "https://replace-with-github-owner.github.io"',
-    'MERDD_ALLOWED_ORIGIN = "https://merdd.pages.dev"'
+    'MERDD_ALLOWED_ORIGIN = "' + allowed_origin + '"'
 )
 if 'GOOGLE_CLIENT_ID =' not in wrangler_text:
     wrangler_text = wrangler_text.replace(
@@ -169,7 +176,7 @@ wrangler.write_text(wrangler_text, encoding="utf-8")
 # Configure the static PWA to call the already-created Worker. The Worker must
 # still be deployed separately after its required secrets are configured.
 config_text = config.read_text(encoding="utf-8")
-config_text = config_text.replace('syncBaseUrl: ""', 'syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"')
+config_text = config_text.replace('syncBaseUrl: ""', 'syncBaseUrl: "' + worker_url + '"')
 config.write_text(config_text, encoding="utf-8")
 
 # Include the exact deployment/security checklist with the patched release so
