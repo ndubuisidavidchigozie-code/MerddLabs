@@ -78,25 +78,32 @@ test("display names are globally unique after Unicode, whitespace and case norma
 
 import { hashAccountPassword, verifyAccountPassword, validateAccountPassword } from "../worker/password.js";
 
-test("password credential primitives enforce policy, unique salts, and PBKDF2 verification", async () => {
+test("password credential primitives enforce policy, unique salts, and scrypt verification", async () => {
   assert.equal(validateAccountPassword("short"), false);
   assert.equal(validateAccountPassword("correct horse battery staple"), true);
   const first = await hashAccountPassword("correct horse battery staple");
   const second = await hashAccountPassword("correct horse battery staple");
-  assert.equal(first.algorithm, "PBKDF2-SHA256");
-  assert.equal(first.iterations, 310000);
+  assert.equal(first.algorithm, "SCRYPT");
+  assert.equal(first.cost, 32768);
+  assert.equal(first.blockSize, 8);
+  assert.equal(first.parallelization, 1);
   assert.notEqual(first.salt, second.salt);
   assert.notEqual(first.hash, second.hash);
   assert.equal(await verifyAccountPassword("correct horse battery staple", first), true);
   assert.equal(await verifyAccountPassword("incorrect horse battery staple", first), false);
   assert.equal(await verifyAccountPassword("correct horse battery staple", {
-    ...first, iterations: 1
+    ...first, cost: 16384
   }), false);
 });
 
 test("account registration requires an account password and the initial owner requires a separate administrator password", () => {
   assert.ok(room.includes("accountPasswordCredential"));
   assert.ok(room.includes("account_password_hash"));
+  assert.ok(room.includes("account_password_algorithm"));
+  assert.ok(room.includes("admin_password_algorithm"));
+  assert.ok(room.includes('value.algorithm === "SCRYPT"'));
+  assert.ok(room.includes('credentialFromRow(row, "account")'));
+  assert.ok(room.includes('credentialFromRow(row, "admin")'));
   assert.ok(room.includes("administrator_password_required"));
   assert.ok(room.includes("administrator_credentials_not_allowed"));
   assert.ok(worker.includes("body.accountPasswordConfirm"));
@@ -207,7 +214,7 @@ test("recovery challenge creation is IP-rate-limited and every reset attempt con
   assert.ok(worker.includes("newPassword: body.newPassword"));
 });
 
-test("password reset performs PBKDF2 only after consuming a valid challenge and matching Google identity", () => {
+test("password reset performs scrypt hashing only after consuming a valid challenge and matching Google identity", () => {
   const resetStart = room.indexOf('if (url.pathname === "/internal/identity/reset-password"');
   const resetEnd = room.indexOf('if (url.pathname === "/internal/identity/password-login"', resetStart);
   const resetRoute = room.slice(resetStart, resetEnd);
