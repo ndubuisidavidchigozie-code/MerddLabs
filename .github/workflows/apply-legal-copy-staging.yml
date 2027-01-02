@@ -1,0 +1,161 @@
+name: Apply Merdd legal copy (staging only)
+
+on:
+  push:
+    branches: [feature/google-auth-rbac]
+    paths:
+      - '.github/workflows/apply-legal-copy-staging.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  patch-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/google-auth-rbac
+          fetch-depth: 1
+
+      - name: Patch and validate legal documents inside release ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re, tempfile, zipfile
+
+          archive = 'Merdd-Labs-v10-release-candidate.zip'
+          member = 'merdd-phase4/public/modules/legal.js'
+          notice = [
+              '© NDUBUISI DAVID CHIGOZIE. All rights reserved, subject to applicable law and the respective rights of third-party content owners.',
+              'Merdd is an independent STEM learning platform. Its original software, branding, designs, educational materials and other original intellectual property are protected by applicable intellectual-property laws.',
+              'Merdd is made available for educational and other permitted non-commercial use. Commercial exploitation, resale, commercial redistribution, sublicensing or commercial repackaging of Merdd-owned intellectual property requires prior written permission from the relevant rights holder.',
+              'Nothing in this notice removes or restricts rights granted by applicable law, including statutory copyright exceptions.',
+              'Third-party materials remain the property of their respective rights holders and are governed by their applicable licences and permissions.',
+              "User-created content remains subject to the rights of their respective creators and the platform's applicable terms."
+          ]
+
+          def document(key, slug, title):
+              paragraphs = ',\n'.join('          ' + repr(p) for p in notice)
+              return (
+                  "    '" + key + "': {\n"
+                  "      slug: '" + slug + "', title: '" + title + "', summary: 'Copyright ownership and permitted use of Merdd materials.',\n"
+                  "      sections: [\n"
+                  "        {heading:'MERDD — COPYRIGHT AND USAGE NOTICE', paragraphs:[\n"
+                  + paragraphs + "\n"
+                  "        ]}\n"
+                  "      ]\n"
+                  "    }"
+              )
+
+          with zipfile.ZipFile(archive, 'r') as source:
+              original = {item.filename: source.read(item.filename) for item in source.infolist()}
+              infos = source.infolist()
+
+          if member not in original:
+              raise SystemExit('Expected legal module missing from release archive')
+          text = original[member].decode('utf-8')
+
+          terms_match = re.search(r"    'terms-of-use': \{.*?(?=\n    'privacy-policy': \{)", text, re.S)
+          if not terms_match:
+              raise SystemExit('Could not isolate Terms of Use; refusing to patch')
+          terms_before = terms_match.group(0)
+
+          text, n1 = re.subn(
+              r"    'legal-notice': \{.*?(?=\n    'terms-of-use': \{)",
+              document('legal-notice', 'notice', 'Legal Notice') + ',',
+              text, count=1, flags=re.S
+          )
+          if n1 != 1:
+              raise SystemExit('Legal Notice block was not uniquely found')
+
+          text, n2 = re.subn(
+              r"    'privacy-policy': \{.*?(?=\n  \};)",
+              document('privacy-policy', 'privacy', 'Privacy Policy'),
+              text, count=1, flags=re.S
+          )
+          if n2 != 1:
+              raise SystemExit('Privacy Policy block was not uniquely found')
+
+          # Remove draft/approval messaging from the document UI without changing Terms of Use text.
+          text, n3 = re.subn(
+              r"\s*'<p class=\"legal-draft-notice\" role=\"note\">.*?</p>' \+",
+              '',
+              text, count=1, flags=re.S
+          )
+          if n3 != 1:
+              raise SystemExit('Document-level yellow approval notice not found uniquely')
+
+          text, n4 = re.subn(
+              r"\s*'<p class=\"legal-draft-notice\" role=\"note\"><strong>All three documents.*?</p>' \+",
+              '',
+              text, count=1, flags=re.S
+          )
+          if n4 != 1:
+              raise SystemExit('Legal index yellow approval notice not found uniquely')
+
+          text = text.replace(
+              '<small>Version 1.0 · Draft awaiting approval</small>',
+              '<small>Version 1.0</small>'
+          )
+          text = text.replace(
+              "      '<p class=\"legal-review-note\">These documents are not legally certified and do not guarantee compliance with every applicable law. Review by a qualified Nigerian legal professional is required before approval.</p>' +\n",
+              ''
+          )
+          text = text.replace("var VERSION = '1.0 — Draft';", "var VERSION = '1.0';")
+          text = text.replace(
+              "      '<div><dt>Version</dt><dd>' + esc(VERSION) + '</dd></div>' +\n"
+              "      '<div><dt>Effective date</dt><dd>Pending approval</dd></div>' +\n",
+              "      '<div><dt>Version</dt><dd>' + esc(VERSION) + '</dd></div>' +\n"
+          )
+
+          # Ensure Terms of Use content remains byte-for-byte identical within the JS source.
+          after_terms = re.search(r"    'terms-of-use': \{.*?(?=\n    'privacy-policy': \{)", text, re.S)
+          if not after_terms or after_terms.group(0) != terms_before:
+              raise SystemExit('Terms of Use changed unexpectedly; refusing to write archive')
+
+          for key in ("legal-notice", "privacy-policy"):
+              block = re.search(r"    '" + key + r"': \{.*?(?=\n    '(?:terms-of-use|privacy-policy)': \{|\n  \};)", text, re.S)
+              if not block or any(p not in block.group(0) for p in notice):
+                  raise SystemExit('Exact supplied notice did not validate for ' + key)
+
+          if 'legal-draft-notice' in text or 'Draft awaiting approval</small>' in text:
+              raise SystemExit('Approval-warning UI remains in legal module')
+
+          original[member] = text.encode('utf-8')
+          fd, temp_path = tempfile.mkstemp(suffix='.zip')
+          os.close(fd)
+          try:
+              with zipfile.ZipFile(temp_path, 'w') as target:
+                  for info in infos:
+                      target.writestr(info, original[info.filename])
+              with zipfile.ZipFile(temp_path, 'r') as check:
+                  bad = check.testzip()
+                  if bad:
+                      raise SystemExit('ZIP integrity check failed at ' + bad)
+                  check_text = check.read(member).decode('utf-8')
+                  if check_text.count('MERDD — COPYRIGHT AND USAGE NOTICE') != 2:
+                      raise SystemExit('Expected exactly two copyright notices in final module')
+              os.replace(temp_path, archive)
+          finally:
+              if os.path.exists(temp_path):
+                  os.unlink(temp_path)
+
+          print('PATCH_VALIDATION_OK')
+          print('Exact notice inserted into Legal Notice and Privacy Policy.')
+          print('Terms of Use source block preserved unchanged.')
+          print('Approval banners and card draft labels removed.')
+          print('ZIP integrity test passed.')
+          PY
+
+      - name: Commit updated archive to staging branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Merdd-Labs-v10-release-candidate.zip
+          git commit -m "Update Merdd Legal Notice and Privacy Policy"
+          git push origin HEAD:feature/google-auth-rbac
