@@ -229,7 +229,11 @@ async function currentAdminUser(env, token) {
 }
 
 function identityHeaders(user) {
-  return { "X-Merdd-User-Id": user.id, "X-Merdd-User-Role": user.role };
+  return {
+    "X-Merdd-User-Id": user.id,
+    "X-Merdd-User-Role": user.role,
+    "X-Merdd-User-Display-Name": encodeURIComponent(String(user.displayName || "")),
+  };
 }
 
 
