@@ -396,13 +396,12 @@ export default {
         const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.nonce));
         const nonceHash = base64UrlEncode(new Uint8Array(digest));
         const identity = await verifyGoogleIdToken(body.idToken, env, body.nonce);
-        const credential = await hashAccountPassword(body.newPassword);
         const ipHash = await hashClientIp(request, env);
         const response = await roomRequest(env, "/internal/identity/reset-password", {
           method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
           body: JSON.stringify({
             nonceHash, identity: { googleSub: identity.googleSub, email: identity.email },
-            credentialType: body.credentialType, credential, newPassword: body.newPassword,
+            credentialType: body.credentialType, newPassword: body.newPassword,
             currentAccountPassword: body.currentAccountPassword || ""
           })
         });
