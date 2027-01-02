@@ -121,7 +121,7 @@ test("administrator endpoints require a short-lived administrator step-up sessio
   for (const route of ["/api/admin/avatar","/api/admin/block-email","/api/admin/blocked","/api/admin/users"]) {
     const start = worker.indexOf('if (url.pathname === "' + route + '"');
     assert.ok(start >= 0, "missing route " + route);
-    const end = worker.indexOf("\\n    if (url.pathname", start + 10);
+    const end = worker.indexOf('if (url.pathname', start + 10);
     const section = worker.slice(start, end < 0 ? worker.length : end);
     assert.ok(section.includes("currentAdminUser"), "step-up missing for " + route);
   }
@@ -129,7 +129,7 @@ test("administrator endpoints require a short-lived administrator step-up sessio
 
 test("password hashes are not exposed in public account objects or registration audit records", () => {
   const publicUserStart = room.indexOf("  publicUser(row, includeAvatar = false) {");
-  const publicUserEnd = room.indexOf("\\n  writeAudit(", publicUserStart);
+  const publicUserEnd = room.indexOf("writeAudit(", publicUserStart);
   const publicUser = room.slice(publicUserStart, publicUserEnd);
   assert.ok(publicUser.length > 0);
   assert.ok(!publicUser.includes("password_hash"));
