@@ -340,3 +340,9 @@ test("suspension and banning cannot remove the final active administrator", () =
   assert.ok(room.includes("last_active_administrator"));
   assert.ok(room.includes('target.role === "ADMINISTRATOR" && target.state === "ACTIVE"'));
 });
+
+
+test("Durable Object module exports the class imported by the Worker entrypoint", () => {
+  assert.match(indexSource, /import\s*\{\s*LabRoom\s*\}\s*from\s*["']\.\/lab-room\.js["']/);
+  assert.match(roomSource, /export\s*\{\s*LabRoom\s*\}/);
+});
