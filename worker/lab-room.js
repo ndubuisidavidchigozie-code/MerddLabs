@@ -398,6 +398,7 @@ export class LabRoom extends DurableObject {
     if (url.pathname === "/internal/identity/password-login" && request.method === "POST") {
       try {
         const body = parseJsonBytes(await readBoundedBody(request, 4096));
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new RoomError(400, "invalid_request");
         const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
         if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
         const now = Date.now();
