@@ -273,8 +273,11 @@ service_worker = public / "sw.js"
 if service_worker.is_file():
     sw_text = service_worker.read_text(encoding="utf-8")
     for relative in retired_public_assets:
-        sw_text = sw_text.replace('"./' + relative + '"', "")
-        sw_text = sw_text.replace("'" + "./" + relative + "'", "")
+        sw_text = re.sub(
+            r"(?m)^\s*[\"']\./" + re.escape(relative) + r"[\"']\s*,?\s*$",
+            "",
+            sw_text,
+        )
     service_worker.write_text(sw_text, encoding="utf-8")
 
 # Fail closed after every transformation, not merely before the final build.
