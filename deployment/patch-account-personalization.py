@@ -465,6 +465,176 @@ def patch_copy():
                                     "The card change was not saved. Your saved flashcards remain unchanged.")
     write("modules/flashcards.js", flashcards)
 
+    sync = read("modules/sync.js")
+    sync = sync.replace("Reconnecting to Lab...", "Reconnecting to Merdd...")
+    sync = sync.replace(
+        "The server rejected a stale write. Your queued local edit is still saved and will not be sent again until you choose.",
+        "This paper has changed since you last saved it. Your local copy is still safe and will not be sent again until you choose which version to keep."
+    )
+    sync = sync.replace(
+        "var permanentStatuses = [400, 404, 405, 413, 415, 422];",
+        """var permanentStatuses = [400, 404, 405, 413, 415, 422];
+  function isRecordPermissionError(code) {
+    return ['record_owner_required','record_owner_unverified','administrator_required','account_identity_required'].indexOf(code) >= 0;
+  }
+  function isOwnershipError(code) {
+    return code === 'record_owner_required' || code === 'record_owner_unverified';
+  }"""
+    )
+    sync, park_count = re.subn(
+        r"(?ms)^  function parkFailed\\(entry, status\\) \\{.*?^  \\}\\n",
+        """  function parkFailed(entry, status, errorCode) {
+    var failed = M.store.read(failedKey, []);
+    if (!Array.isArray(failed)) failed = [];
+    failed.push({record: entry.record, queuedAt: entry.queuedAt, failedAt: new Date().toISOString(), status: status, error: errorCode || ''});
+    if (failed.length > 50) failed = failed.slice(-50);
+    M.store.write(failedKey, failed);
+  }
+""",
+        sync,
+        count=1,
+    )
+    if park_count != 1:
+        raise SystemExit("Could not update failed-sync record storage")
+    sync, reject_count = re.subn(
+        r"(?ms)^  function reject\\(entry, status, rejected\\) \\{.*?^  // Each step returns",
+        """  function reject(entry, status, rejected, errorCode) {
+    // Keep the local record intact. Ownership and permission failures must never
+    // turn a published paper into a draft or overwrite its saved contents.
+    removeEntry(entry);
+    parkFailed(entry, status, errorCode);
+    if (entry.record.kind === 'research' && !isOwnershipError(errorCode) && errorCode !== 'administrator_required') {
+      revertArticleToDraft(entry.record);
+    }
+    rejected.push({kind:entry.record.kind, status:status, code:errorCode || ''});
+  }
+  function announceRejected(rejected) {
+    if (!rejected.length) return;
+    function has(code) { return rejected.some(function (item) { return item && item.code === code; }); }
+    if (has('record_owner_required')) {
+      M.toast('This paper belongs to a different Merdd account. The server did not change it, and your local copy remains on this device.');
+    } else if (has('record_owner_unverified')) {
+      M.toast('Merdd could not verify who owns this older paper, so it was not uploaded. Your local copy is still saved; ask the administrator to review it.');
+    } else if (has('administrator_required')) {
+      M.toast('Only a Merdd administrator can remove a published paper.');
+    } else if (has('account_identity_required')) {
+      M.toast('Merdd could not verify the display name for this account. Sign in again before publishing.');
+    } else if (rejected.some(function (item) { return item && item.kind === 'research'; })) {
+      M.toast('Merdd could not sync this paper. Your local copy is still available in Research. Check your connection and try again.');
+    } else {
+      M.toast('Merdd could not sync one item. It has been kept on this device, and the rest of your work can continue syncing.');
+    }
+  }
+  // Each step returns""",
+        sync,
+        count=1,
+    )
+    if reject_count != 1:
+        raise SystemExit("Could not update sync rejection handling")
+    sync, one_count = re.subn(
+        r"(?ms)^  async function sendOne\\(entry, rejected\\) \\{.*?^  async function sendBatch",
+        """  async function sendOne(entry, rejected) {
+    var response = await apiFetch('records', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(entry.record)
+    });
+    var errorPayload = {};
+    if (!response.ok) {
+      try { errorPayload = await response.clone().json(); } catch (err) { /* Keep the original response available for retry handling. */ }
+    }
+    var errorCode = errorPayload && typeof errorPayload.error === 'string' ? errorPayload.error : '';
+    if ((response.status === 401 || response.status === 403) && !isRecordPermissionError(errorCode)) {
+      accessExpired();
+      return 'stop';
+    }
+    if ((response.status === 401 || response.status === 403) && isRecordPermissionError(errorCode)) {
+      reject(entry, response.status, rejected, errorCode);
+      return 'next';
+    }
+    if (response.status === 429 || response.status === 503) {
+      setStatus('Reconnecting to Merdd...');
+      scheduleFlush(response.status === 429 ? retryDelayFor(response, 15000) : 30000);
+      return 'stop';
+    }
+    if (response.status === 409 || response.status === 428) {
+      if (errorCode === 'revision_conflict' || errorCode === 'revision_required') {
+        recordConflict(entry, errorPayload.current, errorCode);
+        return 'next';
+      }
+      if (response.status === 409) { reject(entry, response.status, rejected, errorCode); return 'next'; }
+    }
+    if (permanentStatuses.indexOf(response.status) >= 0) { reject(entry, response.status, rejected, errorCode); return 'next'; }
+    if (!response.ok) { setStatus('Reconnecting to Merdd...'); scheduleFlush(30000); return 'stop'; }
+    var result = await response.json();
+    acknowledge(entry, result && result.record ? result : null);
+    return 'next';
+  }
+  async function sendBatch""",
+        sync,
+        count=1,
+    )
+    if one_count != 1:
+        raise SystemExit("Could not update single-record sync error handling")
+    sync, batch_count = re.subn(
+        r"(?ms)^  async function sendBatch\\(queue, rejected\\) \\{.*?^  async function flush\\(",
+        """  async function sendBatch(queue, rejected) {
+    var entries = nextBatch(queue);
+    var response = await apiFetch('records/batch', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({records: entries.map(function (entry) { return entry.record; })})
+    });
+    var errorPayload = {};
+    if (!response.ok) {
+      try { errorPayload = await response.clone().json(); } catch (err) { /* Fall back to single-record sync if the batch response is incomplete. */ }
+    }
+    var errorCode = errorPayload && typeof errorPayload.error === 'string' ? errorPayload.error : '';
+    if ((response.status === 401 || response.status === 403) && !isRecordPermissionError(errorCode)) {
+      accessExpired();
+      return 'stop';
+    }
+    if ((response.status === 401 || response.status === 403) && isRecordPermissionError(errorCode)) {
+      entries.forEach(function (entry) { reject(entry, response.status, rejected, errorCode); });
+      return 'next';
+    }
+    if (response.status === 404 || response.status === 405) { batchSupported = false; return 'next'; }
+    if (response.status === 409 || response.status === 428) { batchSupported = false; return 'next'; }
+    if (response.status === 429 || response.status === 503) {
+      setStatus('Reconnecting to Merdd...');
+      scheduleFlush(response.status === 429 ? retryDelayFor(response, 15000) : 30000);
+      return 'stop';
+    }
+    if (!response.ok) {
+      if (permanentStatuses.indexOf(response.status) >= 0) { batchPause = 5; return 'next'; }
+      setStatus('Reconnecting to Merdd...');
+      scheduleFlush(30000);
+      return 'stop';
+    }
+    var payload = await response.json();
+    var results = payload && Array.isArray(payload.results) ? payload.results : [];
+    var transient = false;
+    entries.forEach(function (entry, index) {
+      var result = results[index];
+      var matches = result && result.kind === entry.record.kind && result.id === entry.record.id;
+      var code = matches && typeof result.error === 'string' ? result.error : '';
+      var status = matches ? Number(result.status) : 0;
+      if (matches && result.ok) acknowledge(entry, result);
+      else if (matches && ((status === 409 && code === 'revision_conflict') || (status === 428 && code === 'revision_required'))) recordConflict(entry, result.current, code);
+      else if (matches && (permanentStatuses.indexOf(status) >= 0 || ((status === 401 || status === 403) && isRecordPermissionError(code)))) reject(entry, status, rejected, code);
+      else transient = true;
+    });
+    if (transient) { setStatus('Reconnecting to Merdd...'); scheduleFlush(30000); return 'stop'; }
+    return 'next';
+  }
+  async function flush(""",
+        sync,
+        count=1,
+    )
+    if batch_count != 1:
+        raise SystemExit("Could not update batch sync error handling")
+    write("modules/sync.js", sync)
+
     access = read("modules/access.js")
     access = access.replace(
         "Enter the shared security passcode to unlock this workspace. No individual account is required.",
