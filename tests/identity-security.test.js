@@ -22,7 +22,7 @@ test("every signed-in request resolves the current persistent account state", ()
 });
 
 test("Worker entrypoint can import its Durable Object class", () => {
-  assert.ok(room.includes("export class LabRoom extends DurableObject"));
+  assert.ok(room.includes("export { LabRoom };"));
   assert.ok(worker.includes('import { LabRoom } from "./lab-room.js"'));
 });
 
