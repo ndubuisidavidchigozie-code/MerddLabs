@@ -355,3 +355,100 @@ _fs = _finder2.read_text(encoding="utf-8")
 if "var inputs = M.inputActions || (M.inputActions = {});" not in _fs:
     _fs = _fs.replace("  var actions = M.actions || (M.actions = {});", "  var actions = M.actions || (M.actions = {});\n  var inputs = M.inputActions || (M.inputActions = {});", 1)
 _finder2.write_text(_fs, encoding="utf-8")
+
+
+# Refine Emry's published library to follow the supplied Google Scholar mobile reference:
+# a clean, prominent search field, a persistent subject rail, and a paper-first results feed.
+_finder2 = _root2 / "modules" / "research-finder.js"
+_fs = _finder2.read_text(encoding="utf-8")
+_fs = _fs.replace(
+"""    }).sort(function (a,b) {
+      var ap = a.publication || {}, bp = b.publication || {};
+      return text(bp.publishedAt || b.publishedAt || b.updatedAt).localeCompare(text(ap.publishedAt || a.publishedAt || a.updatedAt));
+    });""",
+"""    }).sort(function (a,b) {
+      function timeOf(paper) {
+        var publication = paper.publication || {};
+        var value = publication.publishedAt || paper.publishedAt || paper.updatedAt || paper.createdAt || 0;
+        if (typeof value === 'number') return value < 100000000000 ? value * 1000 : value;
+        var parsed = Date.parse(value);
+        return isNaN(parsed) ? 0 : parsed;
+      }
+      return timeOf(b) - timeOf(a);
+    });""", 1)
+_fs = _fs.replace(
+"""    var subjects = ['All subjects','Physics','Chemistry','Biology','Mathematics','Further Mathematics','Technology','Tech & Coding','Astronomy','Geography','Agriculture','AI'];""",
+"""    var allPapers = M.ResearchPublication.listPublished();
+    var subjects = ['All subjects'].concat(Array.from(new Set(allPapers.reduce(function (all,paper) {
+      return all.concat(Array.isArray(paper.tags) ? paper.tags : []);
+    }, []).map(function (tag) { return text(tag).trim(); }).filter(Boolean))).sort(function(a,b){return a.localeCompare(b);}));""", 1)
+_old_markup = """return '<div class="emry-library-page"><header class="emry-library-heading"><div><p class="eyebrow">MERDD · PUBLISHED RESEARCH</p><h1>Research library</h1><p class="muted">Published papers stored directly in Merdd.</p></div><span class="emry-library-total">' + papers.length + ' papers</span></header><label class="emry-library-search-label" for="emry-library-search">Search published papers</label><input id="emry-library-search" class="field emry-library-search" type="search" maxlength="180" data-input="emry-library-search" value="' + escape(M._emryLibraryQuery) + '" placeholder="Search papers, topics or keywords"><div class="emry-library-layout"><aside class="emry-subject-sidebar" aria-label="Filter papers by subject"><h2>Subjects</h2>' + filterMarkup + '</aside><section class="emry-paper-feed" aria-live="polite"><div class="emry-paper-feed-heading"><h2>' + (M._emryLibrarySubject === 'All subjects' ? 'Recently published' : escape(M._emryLibrarySubject)) + '</h2><span>Newest first</span></div>' + (cards || '<div class="emry-paper-empty">No published Merdd papers match this search. Try another subject or search term.</div>') + '</section></div></div>';"""
+_new_markup = """return '<div class="emry-library-page"><header class="emry-library-heading"><div><p class="eyebrow">MERDD RESEARCH</p><h1>Research library</h1></div><span class="emry-library-total">' + papers.length + ' papers</span></header><form class="emry-library-searchbar" role="search" onsubmit="return false"><label class="emry-search-sr-only" for="emry-library-search">Search published papers</label><input id="emry-library-search" class="field emry-library-search" type="search" maxlength="180" data-input="emry-library-search" value="' + escape(M._emryLibraryQuery) + '" placeholder="Search papers, topics or keywords" autocomplete="off"><button type="button" class="emry-library-search-button" data-action="emry-focus-search" aria-label="Focus paper search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></button></form><div class="emry-library-layout"><aside class="emry-subject-sidebar" aria-label="Filter papers by subject"><h2>Subjects</h2>' + filterMarkup + '</aside><section class="emry-paper-feed" aria-live="polite"><div class="emry-paper-feed-heading"><h2>' + (M._emryLibrarySubject === 'All subjects' ? 'Recently published' : escape(M._emryLibrarySubject)) + '</h2><span>Newest first</span></div>' + (cards || '<div class="emry-paper-empty">No published Merdd papers match this search. Try another subject or search term.</div>') + '</section></div></div>';"""
+if _old_markup not in _fs:
+    raise SystemExit("Emry library markup target not found")
+_fs = _fs.replace(_old_markup, _new_markup, 1)
+_fs = _fs.replace(
+"""  actions['emry-subject'] = function (target) { M._emryLibrarySubject = target.getAttribute('data-subject') || 'All subjects'; M.navigate('ai'); };""",
+"""  actions['emry-subject'] = function (target) { M._emryLibrarySubject = target.getAttribute('data-subject') || 'All subjects'; M.navigate('ai'); };
+  actions['emry-focus-search'] = function () { var field = document.getElementById('emry-library-search'); if (field) field.focus(); };""", 1)
+_finder2.write_text(_fs, encoding="utf-8")
+
+_research_css2 = _root2 / "research.css"
+_rc = _research_css2.read_text(encoding="utf-8")
+_rc += r"""
+/* Emry: Scholar-inspired search-first library, adapted to Merdd's dark visual system. */
+.emry-library-page{max-width:1120px;margin:0 auto;padding:clamp(8px,2vw,18px) 0 30px}
+.emry-library-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 15px;padding:0;border:0}
+.emry-library-heading h1{margin:0;font-size:clamp(1.25rem,3.8vw,1.7rem);font-weight:650;letter-spacing:-.03em}
+.emry-library-heading .eyebrow{margin:0 0 4px;color:#8ba5c2;font-size:.64rem;letter-spacing:.11em}
+.emry-library-total{padding:5px 9px;font-size:.68rem}
+.emry-library-searchbar{position:relative;display:flex;align-items:center;width:100%;min-height:56px;margin:0 0 18px;padding:4px 5px 4px 18px;border:1px solid rgba(148,163,184,.27);border-radius:999px;background:#f8fafc;box-shadow:0 3px 16px rgba(0,0,0,.12)}
+.emry-library-search{flex:1 1 auto;width:100%;min-width:0;min-height:46px!important;padding:10px 12px 10px 0!important;border:0!important;border-radius:0!important;outline:0!important;background:transparent!important;color:#172033!important;font-size:1rem!important;box-shadow:none!important}
+.emry-library-search::placeholder{color:#7b8491!important;opacity:1}
+.emry-library-search-button{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border:0;border-radius:50%;background:#4285ed;color:white;cursor:pointer}
+.emry-library-search-button svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.emry-search-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.emry-library-layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px;margin-top:0;align-items:start}
+.emry-subject-sidebar{position:sticky;top:12px;max-height:calc(100dvh - 190px);overflow-y:auto;overscroll-behavior:contain;padding:10px 8px;border:1px solid rgba(148,163,184,.16);border-radius:12px;background:rgba(13,19,34,.8)}
+.emry-subject-sidebar h2{margin:0 0 8px;padding:0 7px;color:#dbeafe;font-size:.8rem}
+.emry-subject-filter{display:flex;align-items:center;justify-content:space-between;gap:7px;width:100%;min-height:34px;padding:6px 8px;border:1px solid transparent;border-radius:7px;background:transparent;color:#aebbd0;text-align:left;font:inherit;font-size:.73rem;cursor:pointer}
+.emry-subject-filter.is-active{border-color:rgba(66,133,237,.28);background:rgba(66,133,237,.13);color:#b9d8ff}
+.emry-subject-count{color:#73849d;font-size:.66rem}
+.emry-paper-feed-heading{margin:0 0 3px;padding:2px 0 9px;border-bottom:1px solid rgba(148,163,184,.18)}
+.emry-paper-feed-heading h2{font-size:.93rem}
+.emry-paper-result{padding:15px 2px 14px}
+.emry-paper-result h2{font-size:.97rem}
+@media(max-width:650px){
+ .emry-library-page{padding:4px 0 22px}
+ .emry-library-heading{margin-bottom:12px}
+ .emry-library-searchbar{min-height:52px;margin-bottom:13px;padding:3px 4px 3px 16px}
+ .emry-library-search{min-height:44px!important;font-size:.96rem!important}
+ .emry-library-search-button{flex-basis:44px;width:44px;height:44px}
+ .emry-library-layout{grid-template-columns:112px minmax(0,1fr);gap:10px}
+ .emry-subject-sidebar{position:sticky;top:8px;max-height:calc(100dvh - 190px);padding:8px 5px;border-radius:10px}
+ .emry-subject-sidebar h2{padding:0 5px;font-size:.73rem}
+ .emry-subject-filter{display:flex;width:100%;min-height:34px;margin:1px 0;padding:5px 5px;font-size:.65rem;line-height:1.2}
+ .emry-subject-count{font-size:.59rem}
+ .emry-paper-feed-heading{align-items:flex-start;flex-direction:column;gap:3px}
+ .emry-paper-feed-heading h2{font-size:.85rem}
+ .emry-paper-feed-heading>span{font-size:.62rem}
+ .emry-paper-result{padding:12px 1px}
+ .emry-paper-meta{gap:4px 7px;font-size:.62rem}
+ .emry-paper-result h2{font-size:.84rem;line-height:1.35}
+ .emry-paper-abstract{font-size:.7rem;line-height:1.55}
+ .emry-paper-tags{gap:4px;margin:8px 0}
+ .emry-paper-tags span{font-size:.59rem}
+ .emry-paper-open{font-size:.69rem}
+}
+@media(max-width:360px){.emry-library-layout{grid-template-columns:102px minmax(0,1fr);gap:7px}.emry-subject-filter{font-size:.61rem}.emry-paper-result h2{font-size:.8rem}}
+"""
+_research_css2.write_text(_rc, encoding="utf-8")
+
+# Keep the publishing workspace limited to authoring, editing and publishing content.
+_research2 = _root2 / "modules" / "research.js"
+_rs = _research2.read_text(encoding="utf-8")
+_rs = _rs.replace(
+"""return '<div class="research-page"><div class="page-heading"><p class="eyebrow">RESEARCH WORKSPACE</p><h1>Research</h1><p class="muted">Write and manage your research documents. Published papers are available through Emry.</p></div>' + renderRecovery() + renderReader() + renderEditorComplete() + renderManager() + '</div>';""",
+"""return '<div class="research-page"><div class="page-heading"><p class="eyebrow">PUBLISH</p><h1>Create and publish</h1><p class="muted">Write research papers, articles and documents for the Merdd library.</p></div>' + renderRecovery() + renderEditorComplete() + renderManager() + '</div>';""", 1)
+_research2.write_text(_rs, encoding="utf-8")
+print("Aligned Emry with the Scholar-style search reference and renamed the authoring destination Publish.")
