@@ -228,7 +228,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/admin/users", "/api/admin/audit"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -306,6 +306,7 @@ export default {
             const session = await issueSessionToken(env, existingPayload.user);
             return jsonResponse({ ok: true, user: existingPayload.user, token: session.token, expiresAt: session.expiresAt, existing: true }, 200, decision.allowOrigin);
           }
+          if (existingResponse.status === 403) return jsonResponse({ error: "account_banned" }, 403, decision.allowOrigin);
           const ownerEmail = typeof env.MERDD_OWNER_EMAIL === "string" ? env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
           return jsonResponse({
             error: "registration_required",
@@ -338,6 +339,31 @@ export default {
       if (!user) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
       const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
       return jsonResponse({ ok: true, user, expiresAt: claims.exp }, 200, decision.allowOrigin);
+    }
+
+    if (url.pathname === "/api/admin/avatar") {
+      if (request.method !== "POST") return jsonResponse({ error:"method_not_allowed" },405,decision.allowOrigin,{Allow:"POST, OPTIONS"});
+      const actor = await currentUser(env,bearerToken(request.headers.get("Authorization")));
+      if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({error:"administrator_required"},403,decision.allowOrigin);
+      try {
+        const bytes = await readBoundedBody(request,600 * 1024);
+        const payload = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+        const response = await roomRequest(env,"/internal/identity/avatar",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({actorUserId:actor.id,avatarData:payload.avatarData})
+        });
+        return withCorsAndSecurity(response,decision.allowOrigin);
+      } catch {
+        return jsonResponse({error:"invalid_avatar_image"},400,decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/admin/blocked") {
+      if (request.method !== "GET") return jsonResponse({error:"method_not_allowed"},405,decision.allowOrigin,{Allow:"GET, OPTIONS"});
+      const actor = await currentUser(env,bearerToken(request.headers.get("Authorization")));
+      if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({error:"administrator_required"},403,decision.allowOrigin);
+      const response = await roomRequest(env,"/internal/identity/blocked");
+      return withCorsAndSecurity(response,decision.allowOrigin);
     }
 
     if (url.pathname === "/api/admin/users" || url.pathname === "/api/admin/audit") {
