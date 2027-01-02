@@ -169,7 +169,7 @@ wrangler_text = wrangler_text.replace(
 if 'GOOGLE_CLIENT_ID =' not in wrangler_text:
     wrangler_text = wrangler_text.replace(
         '[vars]\n',
-        '[vars]\nGOOGLE_CLIENT_ID = "727015639349-54v5ep9c5dtjp89r6c0ah7msgv1tf70r.apps.googleusercontent.com"\nMERDD_OWNER_EMAIL = "david35ij@gmail.com"\n'
+        '[vars]\nGOOGLE_CLIENT_ID = "' + google_client_id + '"\nMERDD_OWNER_EMAIL = "' + owner_email + '"\n'
     )
 wrangler.write_text(wrangler_text, encoding="utf-8")
 
