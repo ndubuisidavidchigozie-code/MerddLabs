@@ -76,6 +76,23 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         print(personalization.stderr, file=sys.stderr)
         raise SystemExit(personalization.returncode)
 
+    account_ui = (public / "modules" / "account.js").read_text(encoding="utf-8")
+    for control in [
+        "data-admin-paper-delete",
+        "function handleAdminPaperClick(event)",
+        "data-admin-suspend",
+        "data-admin-delete",
+        "durationHours",
+        "Ban account",
+        "Delete paper",
+    ]:
+        if control not in account_ui:
+            raise SystemExit("Administrator control missing from the patched Merdd 1.0 UI: " + control)
+    if "document.addEventListener('click',handleAdminPaperClick)" not in account_ui:
+        raise SystemExit("Published-paper delete button is not connected to its click handler")
+    if "document.addEventListener('click',handleAdminPanelClick)" not in account_ui:
+        raise SystemExit("Account administration buttons are not connected to their click handler")
+
     release = public.parent
     expected = {
         release / "cloudflare" / "worker.js": WORKER / "index.js",
