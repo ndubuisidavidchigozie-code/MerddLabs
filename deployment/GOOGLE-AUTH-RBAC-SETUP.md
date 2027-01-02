@@ -67,13 +67,12 @@ Implemented on this draft branch:
 - Administrator authentication issues a signed 10-minute step-up token. All public administrator endpoints require that token and re-check the user's current role/state.
 - Public account objects and registration audit records omit password hashes and salts.
 - The registration UI contains account password fields, owner-only administrator password fields, and an email/password sign-in form.
-- CI now syntax-checks the Worker modules and account client. The latest run passed 18 tests with 0 failures: https://github.com/ndubuisidavidchigozie-code/MerddLabs/actions/runs/53285801370
+- CI now syntax-checks the Worker modules and account client. The latest run passed 22 tests with 0 failures: https://github.com/ndubuisidavidchigozie-code/MerddLabs/actions/runs/53286279207
 
 Still outstanding before production:
 
-- Add a secure administrator-password enrollment flow for accounts promoted to administrator after initial setup.
 - Add password recovery/reset and safe credential-change flows.
-- Replace the browser-native administrator password prompt with a designed in-app dialog.
+- Add password recovery/reset and safe credential-change flows.
 - Apply the account patch to the actual v10 release archive and test the full registration/sign-in/admin flows in a browser.
 - Run Cloudflare Durable Object integration tests, including migrations, rate limits, duplicate Google identity, password sign-in and immediate role revocation.
 - Configure and verify Worker secrets/variables and the Pages Worker URL.
