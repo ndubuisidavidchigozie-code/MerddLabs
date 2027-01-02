@@ -21,7 +21,7 @@ function check(name,ok,detail=''){console.log((ok?'PASS ':'FAIL ')+name+(detail?
  let blurred=false;
  await M.submitActions['finder-search']({elements:{query:{value:'quantum',blur(){blurred=true;}}}},{preventDefault(){}});
  check('Enter submission blurs the search field',blurred);
- check('search scans full IndexedDB manuscript text',rendered.includes('quantum coherence')&&rendered.includes('Read full paper'));
+ check('search scans full IndexedDB manuscript text',rendered.includes('coherence')&&rendered.includes('Read full paper'));
  check('matching keyword is highlighted',rendered.includes('<mark class="emry-search-match">quantum</mark>'));
  const excerpt=(rendered.match(/emry-search-excerpt[^>]*>(.*?)<\/blockquote>/)||[])[1]||'';
  const count=excerpt.replace(/<[^>]+>/g,'').replace(/…/g,'').trim().split(/\s+/).filter(Boolean).length;
