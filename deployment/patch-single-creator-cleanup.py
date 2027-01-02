@@ -124,25 +124,7 @@ def reminders(s):
     return re.sub(r"    document.addEventListener\('change', function \(event\) \{\n      var target = event.target;\n      if \(target && target.getAttribute && target.getAttribute\('data-change'\) === 'streak-player'\) \{\n        check\(new Date\(\), document.hidden \? 'catchup' : 'visible'\);\n      \}\n    \}\);\n", "", s)
 change("modules/reminders.js", reminders)
 
-def legal(s):
-    s = s.replace("David and Mercy are the initial Lab Duo collaborators; they do not define or limit the platform’s intended user community.",
-                  "Merdd was created by David and is intended for a broad student learning community.")
-    s = s.replace("selecting David or Mercy and assigning a client-generated citation ID",
-                  "selecting David as the author and assigning a client-generated citation ID")
-    s = s.replace("selection of the David or Mercy profile", "opening David’s workspace")
-    s = s.replace("a user selects David or Mercy", "the user opens David’s workspace")
-    s = s.replace("the selected workspace profile (David or Mercy), the saved active-profile choice,",
-                  "the active workspace profile (David),")
-    s = s.replace("study logs, quiz and game results, streaks, league/progress records, map activities,",
-                  "study logs, quiz and game results, map activities,")
-    s = s.replace("Study scheduling, scores, streaks, and league displays are application features.",
-                  "Study scheduling and scores are application features.")
-    s = s.replace("The interface identifies the product as Merdd/merdd labs and says it is designed for David and Mercy.",
-                  "The interface identifies Merdd/merdd labs as a product created by David.")
-    s = s.replace("the David or Mercy profile", "David’s workspace")
-    s = s.replace(", and streak records", "").replace(" and streak-day records", " records")
-    return s.replace("streak-day records", "records")
-change("modules/legal.js", legal)
+# Legal documents are maintained verbatim; the cleanup must not rewrite Terms of Use.
 
 def errors(s):
     return s.replace("phonetics: 'Phonetics', certificates: 'Certificates', about: 'The Lab Duo',",
