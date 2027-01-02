@@ -234,8 +234,6 @@ def patch_account_scopes():
         "modules/games.js",
         "modules/periodic-challenges.js",
         "modules/periodic-challenge-interactions.js",
-        "modules/practice-center.js",
-        "modules/mistake-bank.js",
         "modules/anatomy.js",
         "modules/study.js",
         "modules/sync.js",
@@ -257,21 +255,6 @@ def patch_account_scopes():
             s = s.replace("M.escape(M.Profiles.currentId())", "M.escape(M.Profiles.current())")
             s = s.replace("Choose an authenticated workspace first.",
                           "Sign in to your Merdd account before starting a round.")
-        if rel == "modules/practice-center.js":
-            s = s.replace(
-                "Learner: <strong>' + esc(player) + '</strong>",
-                "Signed in as <strong>' + esc(M.Profiles.current()) + '</strong>"
-            )
-            s = s.replace(
-                "The bundled question banks are loading for offline use. No account or timer is required.",
-                "The practice questions are loading for offline use."
-            )
-            s = s.replace(
-                "Free and accountless. Answers and progress stay on this device in local storage; nothing is synced or submitted as an exam score.",
-                "Your answers and practice progress are saved on this device under your Merdd account. They are not submitted as an official exam score."
-            )
-            s = s.replace("Choose an authenticated workspace first.",
-                          "Sign in to your Merdd account before starting practice.")
         if rel == "modules/anatomy.js":
             s = s.replace(" : 'David');", " : '');")
             s = s.replace("JAMB Biology focus", "Study focus")
@@ -325,10 +308,6 @@ def remove_quest_surfaces():
     ).replace(
         "Save and search cited notes on this device.",
         "Write papers, manage sources and revisit your published research."
-    )
-    home = home.replace(
-        '<button class="feature-card card" type="button" data-view="maps">',
-        '<button class="feature-card card" type="button" data-view="practice"><span class="feature-icon">▣</span><strong>STEM Practice</strong><span class="small-note">Work through reviewed questions with explanations and sources.</span></button>\' +\n      \'<button class="feature-card card" type="button" data-view="maps">'
     )
     home = home.replace(
         "emry searches notes saved on this device and public citation records. It returns sources, not generated answers.",
