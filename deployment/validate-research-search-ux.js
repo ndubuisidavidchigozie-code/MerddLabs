@@ -2,15 +2,16 @@
 const fs=require('fs'),vm=require('vm'),path=require('path');
 const root=path.resolve(process.argv[2]||'dist');
 const source=fs.readFileSync(path.join(root,'modules/research-finder.js'),'utf8');
+const css=fs.readFileSync(path.join(root,'research.css'),'utf8');
 const fullText='Introductory context about the experiment and the measurement system. The next passage examines quantum coherence in a carefully controlled environment, with observations repeated across multiple samples. The final section discusses limitations and future work.';
 const item={id:'finder-rich',title:'A study of coherent systems',author:'David',content:'Legacy preview only.',contentTruncated:true,status:'published',publicationState:'published',references:[],abstract:'A short abstract about quantum coherence.'};
 const doc={id:'finder-rich',sections:[{id:'s1',title:'Results',html:'<p>'+fullText+'</p>'}]};
 const storeData={'merdd_articles':[item]};
-let rendered='';
+let rendered='',docsReads=0;
 const rootNode={getAttribute(n){return n==='data-active-module'?'ai':null;}};
 const document={getElementById(n){return n==='view-root'?rootNode:null;},addEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
 const window={setTimeout(fn){return 1;},clearTimeout(){},addEventListener(){}};
-const M={actions:{},submitActions:{},views:{},escape(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');},store:{read(k,f){return Object.prototype.hasOwnProperty.call(storeData,k)?storeData[k]:f;},write(k,v){storeData[k]=v;return true;}},ResearchDocs:{all:async()=>[doc],get:async id=>id==='finder-rich'?doc:null,plainText(h){return String(h).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();},sanitizeHtml(h){return String(h);}},sync:{getEndpoint(){return '';},refresh:async()=>true},toast(){},navigate(v){rendered=M.views[v]();}};
+const M={actions:{},submitActions:{},views:{},escape(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');},store:{read(k,f){return Object.prototype.hasOwnProperty.call(storeData,k)?storeData[k]:f;},write(k,v){storeData[k]=v;return true;}},ResearchDocs:{all:async()=>{docsReads++;return [doc];},get:async id=>id==='finder-rich'?doc:null,plainText(h){return String(h).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();},sanitizeHtml(h){return String(h);}},sync:{getEndpoint(){return '';},refresh:async()=>true},toast(){},navigate(v){rendered=M.views[v]();}};
 window.Merdd=M;
 vm.runInNewContext(source,{window,document,console,Date,Math,Promise,URL,URLSearchParams,setTimeout,clearTimeout,Merdd:M},{filename:'research-finder.js'});
 function check(name,ok,detail=''){console.log((ok?'PASS ':'FAIL ')+name+(detail?' — '+detail:''));if(!ok)process.exitCode=1;}
@@ -18,10 +19,14 @@ function check(name,ok,detail=''){console.log((ok?'PASS ':'FAIL ')+name+(detail?
  const initial=M.views.ai();
  check('Emry search is a single keyword field without subject filters',initial.includes('id="finder-query"')&&initial.includes('enterkeyhint="search"')&&!initial.includes('subject filter controls')&&!source.includes('item.tags'));
  check('Emry search form has a real submit handler',typeof M.submitActions['finder-search']==='function');
+ check('search input has an accessible label and live result status',initial.includes('for=\"finder-query\"')&&initial.includes('aria-live=\"polite\"'));
+ check('mobile layout, focus and overflow rules exist',css.includes('.emry-search-row')&&css.includes('@media(max-width:619px)')&&css.includes(':focus-visible')&&css.includes('overflow-x:hidden'));
+ check('search result payload avoids retaining full manuscripts',!source.includes('fullText:content')&&source.includes('slice(0, 8)'));
  let blurred=false;
  await M.submitActions['finder-search']({elements:{query:{value:'quantum',blur(){blurred=true;}}}},{preventDefault(){}});
  check('Enter submission blurs the search field',blurred);
  check('search scans full IndexedDB manuscript text',rendered.includes('coherence')&&rendered.includes('Read full paper'));
+ check('one IndexedDB bulk read is performed per submitted search',docsReads===1,String(docsReads));
  check('matching keyword is highlighted',rendered.includes('<mark class="emry-search-match">quantum</mark>'));
  const excerpt=(rendered.match(/emry-search-excerpt[^>]*>(.*?)<\/blockquote>/)||[])[1]||'';
  const count=excerpt.replace(/<[^>]+>/g,'').replace(/…/g,'').trim().split(/\s+/).filter(Boolean).length;
