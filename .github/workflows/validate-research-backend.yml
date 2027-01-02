@@ -43,7 +43,7 @@ jobs:
                   print('\\n===== FULL research-pdf.js =====\\n'+z.read(name).decode('utf-8','replace'))
               if name.endswith('/modules/research.js'):
                   s=z.read(name).decode('utf-8','replace')
-                  for marker in ["research-open", "research-download-pdf", "function renderReader", "function addPdfActions"]:
+                  print('\\n===== RESEARCH MODULE TAIL =====\\n'+s[-9000:])\n                  for marker in ["research-open", "research-download-pdf", "function renderReader", "function addPdfActions"]:
                       at=s.find(marker)
                       if at >= 0: print('\\n===== '+marker+' =====\\n'+s[max(0,at-300):at+7000])
           PY
