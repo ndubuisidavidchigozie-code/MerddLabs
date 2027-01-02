@@ -228,7 +228,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -358,6 +358,23 @@ export default {
         return withCorsAndSecurity(response,decision.allowOrigin);
       } catch {
         return jsonResponse({error:"invalid_avatar_image"},400,decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/admin/block-email") {
+      if (request.method !== "POST") return jsonResponse({error:"method_not_allowed"},405,decision.allowOrigin,{Allow:"POST, OPTIONS"});
+      const actor = await currentUser(env,bearerToken(request.headers.get("Authorization")));
+      if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({error:"administrator_required"},403,decision.allowOrigin);
+      try {
+        const bytes = await readBoundedBody(request,4096);
+        const payload = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+        const response = await roomRequest(env,"/internal/identity/block-email",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({actorUserId:actor.id,email:payload.email,reason:payload.reason})
+        });
+        return withCorsAndSecurity(response,decision.allowOrigin);
+      } catch {
+        return jsonResponse({error:"invalid_request"},400,decision.allowOrigin);
       }
     }
 
