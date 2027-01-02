@@ -1,0 +1,44 @@
+# Merdd Google Authentication and RBAC — deployment prerequisites
+
+This feature is being developed on `feature/google-auth-rbac`. Do not deploy it to production until the frontend patch, Worker tests, and authorization tests have all passed.
+
+## Worker variables and secrets
+
+Configure these on the `merdd-lab-sync` Worker before enabling the new login flow:
+
+| Name | Type | Value |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | Plain-text variable | The Merdd Google OAuth Web Client ID |
+| `MERDD_OWNER_EMAIL` | Plain-text variable | `david35ij@gmail.com` |
+| `MERDD_ADMIN_BOOTSTRAP_CODE` | Secret | A newly generated, high-entropy one-time administrator bootstrap code (at least 16 characters) |
+
+The existing `MERDD_SESSION_SECRET`, `MERDD_PUBLISH_CODE`, and `MERDD_ALLOWED_ORIGIN` settings must remain configured. Do not replace or expose them as client-side values.
+
+The previous short administrator proof code must not be reused as the bootstrap secret. Keep the new bootstrap code in Cloudflare as a secret; do not commit it, put it in `config.js`, or paste it into source control.
+
+## Google OAuth client
+
+The browser uses Google Identity Services with the public OAuth client ID. The Worker validates the ID-token RS256 signature against Google's published signing keys, then checks issuer, audience, expiry, issued-at time, verified email, and the per-login nonce. No Google client secret is required or stored.
+
+Ensure the OAuth client has the exact production Merdd origin configured as an authorized JavaScript origin before rollout.
+
+## Release patch
+
+After extracting the current release archive, run:
+
+```bash
+python deployment/patch-google-auth.py /path/to/extracted/merdd-phase4/public
+```
+
+The patch installs the Google account onboarding module, copies the supplied 20-symbol avatar sheet, adds the public client ID, separates the shared passcode session from the Google account session, and binds local student data to stable account IDs. The existing David and Mercy Lab Duo artwork is not replaced.
+
+## Security gates before production
+
+- Run `node --check` on all Worker modules.
+- Run `node --test tests/identity.test.js tests/identity-security.test.js`.
+- Add browser-level tests for first registration, returning sign-in, owner bootstrap, duplicate display names, student/admin authorization, account suspension, and Research deletion.
+- Verify a student cannot delete a Research record by changing the request manually or calling the batch endpoint.
+- Verify admin revocation and suspension take effect on the next request, without waiting for a session token to expire.
+- Verify audit rows contain the actor and the pre-/post-action values.
+- Configure the Worker variables/secrets and deploy the Worker before deploying the Pages frontend.
+- Keep production on the previous release until all gates pass.
