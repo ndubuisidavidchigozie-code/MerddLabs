@@ -291,6 +291,20 @@ export default {
         const bytes = await readBoundedBody(request, 12 * 1024);
         const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
         const identity = await verifyGoogleIdToken(body.idToken, env, body.nonce);
+        if (!body.displayName || !body.avatarId) {
+          const existingResponse = await roomRequest(env, "/internal/identity/by-sub?sub=" + encodeURIComponent(identity.googleSub));
+          if (existingResponse.ok) {
+            const existingPayload = await existingResponse.json();
+            const session = await issueSessionToken(env, existingPayload.user);
+            return jsonResponse({ ok: true, user: existingPayload.user, token: session.token, expiresAt: session.expiresAt, existing: true }, 200, decision.allowOrigin);
+          }
+          const ownerEmail = typeof env.MERDD_OWNER_EMAIL === "string" ? env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
+          return jsonResponse({
+            error: "registration_required",
+            email: identity.email,
+            requiresAdministratorVerification: !!ownerEmail && identity.email === ownerEmail
+          }, 428, decision.allowOrigin);
+        }
         const registerResponse = await roomRequest(env, "/internal/identity/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
