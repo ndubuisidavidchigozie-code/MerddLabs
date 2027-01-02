@@ -68,7 +68,7 @@ This CI result is not a browser test or a live Cloudflare test.
 
 ## Known release blockers
 
-- The current account UI still offers the supplied preset avatar symbols for student registration. It does **not yet satisfy the gallery-only profile-picture requirement**. Correct this before calling the account/profile flow complete.
+- Profile-picture policy is role-specific and implemented in the account client: students choose only from the supplied preset avatar symbols during registration; administrators can upload a profile picture from their device gallery through the administrator panel. Do not expose gallery upload to student accounts.
 - Browser-level end-to-end tests remain outstanding for registration, Google sign-in, password sign-in, recovery, administrator step-up/enrollment, role changes, suspension, deletion/ban and avatar workflows.
 - Durable Object integration tests remain outstanding for schema migration, persistent account records, rate limits, concurrent unique-name registration, recovery challenge consumption, and cross-device session revocation.
 - Configure and verify the Cloudflare variables/secrets in a non-production environment; test the exact Pages origin and Worker URL before rollout.
@@ -80,7 +80,7 @@ The current session verifier requires a credential-version claim. Sessions minte
 
 ## Deployment order
 
-1. Complete the gallery-only avatar implementation and all browser/Worker integration tests.
+1. Verify the role-specific avatar flows (preset-only for students; device-gallery upload for administrators) and complete all browser/Worker integration tests.
 2. Configure variables and secrets on the non-production Worker.
 3. Deploy and test the Worker and Durable Object migration in the non-production environment.
 4. Apply the patch to the release archive and test the resulting PWA against that Worker.
