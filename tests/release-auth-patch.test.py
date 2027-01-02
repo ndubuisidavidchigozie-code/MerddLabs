@@ -59,6 +59,13 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     if legal_path.read_bytes() != original_legal:
         raise SystemExit("Legal Notice, Privacy Policy or Terms of Use was altered by the cleanup pipeline")
     legal_text = legal_path.read_text(encoding="utf-8")
+    sync_text = (public / "modules" / "sync.js").read_text(encoding="utf-8")
+    if "This paper belongs to a different Merdd account." not in sync_text:
+        raise SystemExit("Account-ownership sync error does not have clear user-facing copy")
+    if "record_owner_unverified" not in sync_text or "administrator_required" not in sync_text:
+        raise SystemExit("Research ownership and deletion errors are not mapped in the sync client")
+    if "A legacy Research sync upload was rejected" in sync_text or "Reconnecting to Lab..." in sync_text:
+        raise SystemExit("Obsolete sync wording remains in the application")
     copyright_notice = "© NDUBUISI DAVID CHIGOZIE. All rights reserved, subject to applicable law and the respective rights of third-party content owners."
     if legal_text.count(copyright_notice) < 2:
         raise SystemExit("The requested copyright notice is not present in both Legal Notice and Privacy Policy")
