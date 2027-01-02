@@ -21,6 +21,11 @@ test("every signed-in request resolves the current persistent account state", ()
   assert.ok(worker.includes("currentUser(env, bearerToken(request.headers.get(\"Authorization\")))"));
 });
 
+test("Worker entrypoint can import its Durable Object class", () => {
+  assert.ok(room.includes("export class LabRoom extends DurableObject"));
+  assert.ok(worker.includes('import { LabRoom } from "./lab-room.js"'));
+});
+
 test("administrator operations are role-gated in both Worker and Durable Object", () => {
   assert.ok(worker.includes('actor.role !== "ADMINISTRATOR"'));
   assert.ok(room.includes('actor.role !== "ADMINISTRATOR"'));
