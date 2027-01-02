@@ -54,11 +54,22 @@ with Image.open(reference_sheet) as source:
 # Add the public Google OAuth client ID. This is intentionally not a client secret.
 config = public / "config.js"
 config_text = config.read_text(encoding="utf-8")
-if "googleClientId:" not in config_text:
-    config_text = config_text.replace(
-        'appName: "merdd labs"',
-        'appName: "merdd labs",\n  googleClientId: "' + google_client_id + '"'
+config_text, client_id_count = re.subn(
+    r'(?m)(googleClientId\\s*:\\s*)["\\'][^"\\']*["\\']',
+    lambda match: match.group(1) + '"' + google_client_id + '"',
+    config_text,
+)
+if client_id_count == 0:
+    config_text, insert_count = re.subn(
+        r'(?m)(appName\\s*:\\s*["\\']merdd labs["\\'])',
+        lambda match: match.group(1) + ',\\n  googleClientId: "' + google_client_id + '"',
+        config_text,
+        count=1,
     )
+    if insert_count != 1:
+        raise SystemExit("Could not find appName setting to install Google client ID")
+elif client_id_count != 1:
+    raise SystemExit(f"Expected exactly one googleClientId setting, found {client_id_count}")
 config.write_text(config_text, encoding="utf-8")
 
 # The passcode session and the verified Google account session are separate credentials.
