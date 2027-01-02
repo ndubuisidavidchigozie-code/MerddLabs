@@ -498,6 +498,116 @@ def remove_atlas_quiz():
         raise SystemExit("Retired Atlas question dataset remains in service-worker precache")
     write("sw.js", sw)
 
+def remove_periodic_quizzes():
+    source = read("modules/games.js")
+
+    def remove_function(text, name):
+        pattern = r"(?ms)^  function " + re.escape(name) + r"\([^\n]*\) \{.*?^  \}\n"
+        result, count = re.subn(pattern, "", text, count=1)
+        if count != 1:
+            raise SystemExit("Could not remove retired periodic game function: " + name)
+        return result
+
+    def remove_assignment(text, namespace, name):
+        token = "  " + namespace + "['" + name + "'] = function"
+        start = text.find(token)
+        if start < 0:
+            raise SystemExit("Missing retired periodic game handler: " + name)
+        line_end = text.find("\n", start)
+        first_line = text[start:line_end]
+        if "};" in first_line:
+            return text[:start] + text[line_end + 1:]
+        end = text.find("\n  };", start)
+        if end < 0:
+            raise SystemExit("Could not find end of retired periodic game handler: " + name)
+        return text[:start] + text[end + len("\n  };\n"):]
+
+    for name in [
+        "poolFor", "valueFor", "promptFor", "makeQuestion", "scoreId",
+        "recordScore", "combinedScores", "periodicView", "formulaStartView",
+        "formulaView", "createFormulaRound",
+    ]:
+        source = remove_function(source, name)
+
+    for name in [
+        "open-periodic", "open-formula", "play-back", "periodic-answer",
+        "periodic-next", "periodic-again", "formula-restart", "formula-card",
+    ]:
+        source = remove_assignment(source, "actions", name)
+    for name in ["periodic-start", "formula-start"]:
+        source = remove_assignment(source, "submits", name)
+
+    source, count = re.subn(
+        r"(?ms)^  M\.views\.playStart = function \(\) \{.*?^  \};\n",
+        "",
+        source,
+    )
+    if count < 1:
+        raise SystemExit("Could not remove the retired Play landing view")
+
+    source, count = re.subn(
+        r"(?ms)^  M\.views\.play = function \(\) \{.*?^  \};\n",
+        "  M.views.play = periodicExplorerView;\n",
+        source,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Could not replace the Play view with the periodic-table reference explorer")
+
+    source, count = re.subn(
+        r"(?ms)^  var basePlay = M\.views\.play;\n  M\.views\.play = function \(\) \{.*?^  \};\n",
+        "",
+        source,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Could not remove the legacy Play-view wrapper")
+
+    source = source.replace("  M.gameMode = '';\n  M.periodicGame = null;\n  M.formulaGame = null;\n", "")
+    source = source.replace("    M.gameMode = 'periodic';\n    M.periodicGame = null;\n", "")
+    source = source.replace("    M.gameMode = 'formula';\n    M.formulaGame = null;\n", "")
+    source = source.replace(
+        "  actions['periodic-explorer-back'] = function () { periodicExplorer = false; M.gameMode = ''; elementSearchQuery = ''; elementFilters = { category: '', block: '', group: '', period: '' }; M.navigate('play'); };",
+        "  actions['periodic-explorer-back'] = function () { periodicExplorer = false; elementSearchQuery = ''; elementFilters = { category: '', block: '', group: '', period: '' }; M.navigate('tools'); };",
+    )
+    source = source.replace(
+        "  if (M.Profiles && typeof M.Profiles.onChange === 'function') M.Profiles.onChange(function () {\n    M.gameMode = ''; M.periodicGame = null; M.formulaGame = null; periodicExplorer = false;",
+        "  if (M.Profiles && typeof M.Profiles.onChange === 'function') M.Profiles.onChange(function () {\n    periodicExplorer = false;",
+    )
+    source = source.replace("Back to Play", "Back to Tools")
+
+    retired = [
+        "M.periodicGame", "M.formulaGame", "M.gameMode", "periodic-start",
+        "periodic-answer", "periodic-next", "periodic-again",
+        "actions['open-periodic']", "actions['open-formula']", "formula-start",
+        "formula-card", "formula-restart", "play-back", "Periodic Table Quiz",
+        "Formula Match", "Untimed questions", "question type",
+    ]
+    for token in retired:
+        if token in source:
+            raise SystemExit("Retired periodic game code remains in modules/games.js: " + token)
+    write("modules/games.js", source)
+
+    index = read("index.html")
+    index = re.sub(
+        r'<section class="feature-menu-group"><h3>Learning and practice</h3>.*?</section>',
+        "",
+        index,
+        flags=re.S | re.I,
+    )
+    index = index.replace(
+        '<button type="button" data-view="play" aria-pressed="false"><span class="nav-icon">◇</span><span>Play</span></button>',
+        '<button type="button" data-action="open-periodic-explorer" aria-pressed="false"><span class="nav-icon">◇</span><span>Periodic Table</span></button>',
+    )
+    write("index.html", index)
+
+    home = read("modules/home.js")
+    home = home.replace(
+        '<button class="btn-primary" type="button" data-view="play">Open Play</button>',
+        '<button class="btn-primary" type="button" data-action="open-periodic-explorer">Explore Periodic Table</button>',
+    )
+    write("modules/home.js", home)
+
 def patch_copy():
     home = read("modules/home.js")
     home, greeting_count = re.subn(
@@ -813,6 +923,7 @@ def main():
     patch_account_scopes()
     remove_quest_surfaces()
     remove_atlas_quiz()
+    remove_periodic_quizzes()
     patch_copy()
 
     # Fail closed if obsolete destinations or fixed-name author restrictions remain.
