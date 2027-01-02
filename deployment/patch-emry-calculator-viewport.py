@@ -76,59 +76,48 @@ emry_overrides = r"""
 emry_css.write_text(emry_css.read_text(encoding="utf-8") + "\n" + emry_overrides, encoding="utf-8")
 
 calculator_overrides = r"""
-/* Mobile calculator: fit the complete keypad inside the app viewport. System bars and app navigation stay visible. */
+/* Mobile calculator: target the real calculator-screen wrapper emitted by the Tools view patch. */
 @media (max-width: 600px) {
-  .view-root-tools-calculator { width:100%; min-height:0; padding:0 6px 0; }
-  .view-root-tools-calculator .tools-workspace.calculator-fullscreen {
-    display:flex; flex-direction:column; min-height:0; height:calc(100dvh - 190px);
-    max-height:calc(100dvh - 190px); overflow:hidden;
+  .calculator-screen {
+    box-sizing:border-box; display:flex !important; flex:1 1 auto;
+    flex-direction:column; width:100%; height:calc(100dvh - 176px);
+    min-height:0; max-height:calc(100dvh - 176px); overflow:hidden; margin:0; padding:4px;
   }
-  .view-root-tools-calculator .page-heading,
-  .view-root-tools-calculator .calc-tool-tabs { display:none !important; }
-  .view-root-tools-calculator .calculator-device {
-    box-sizing:border-box; display:flex; width:100%; max-width:none; height:100%; min-height:0;
-    max-height:100%; flex:1 1 auto; flex-direction:column; gap:4px; margin:0; padding:6px;
-    overflow:hidden; border-radius:13px;
+  .calculator-screen > .calculator-device {
+    box-sizing:border-box; display:flex; flex:1 1 auto; flex-direction:column;
+    width:100%; max-width:none; height:100%; min-height:0; max-height:100%;
+    margin:0; padding:clamp(4px,1.2vw,8px); gap:clamp(3px,.65vh,6px); overflow:hidden;
   }
-  .view-root-tools-calculator .calculator-brand { min-height:28px; flex:0 0 28px; margin:0; padding:2px 7px; }
-  .view-root-tools-calculator .calculator-brand > strong { font-size:.82rem; }
-  .view-root-tools-calculator .calculator-brand > span { font-size:.65rem; }
-  .view-root-tools-calculator .calculator-brand > span small { font-size:.58rem; }
-  .view-root-tools-calculator .calc-lcd {
-    min-height:0; max-height:clamp(76px, 15dvh, 112px); flex:0 0 auto; margin:0; padding:5px 8px;
+  .calculator-screen .calculator-brand { flex:0 0 auto; min-height:28px; margin:0; }
+  .calculator-screen .calc-lcd {
+    box-sizing:border-box; flex:0 0 auto; min-height:74px;
+    max-height:clamp(78px,16vh,120px); margin:0; overflow:hidden;
   }
-  .view-root-tools-calculator .calc-status { min-height:16px; font-size:.62rem; }
-  .view-root-tools-calculator .calc-display { min-height:clamp(28px, 5dvh, 42px); max-height:clamp(34px, 6dvh, 52px); font-size:clamp(1rem, 4vw, 1.28rem); }
-  .view-root-tools-calculator .calc-result { min-height:18px; padding-top:0; font-size:clamp(.88rem, 3.6vw, 1.08rem); }
-  .view-root-tools-calculator .calc-keypad {
-    display:grid; grid-template-rows:repeat(10, minmax(0, 1fr)); gap:clamp(2px, .55dvh, 5px);
-    min-height:0; flex:1 1 auto; overflow:hidden;
+  .calculator-screen .calc-display { min-height:32px; max-height:58px; }
+  .calculator-screen .calc-keypad {
+    display:flex; flex:1 1 auto; flex-direction:column;
+    min-height:0; width:100%; gap:clamp(2px,.5vh,5px); overflow:hidden;
   }
-  .view-root-tools-calculator .calc-top-row,
-  .view-root-tools-calculator .calc-nav-layout,
-  .view-root-tools-calculator .calc-row { min-height:0; gap:clamp(2px, .55dvh, 5px); }
-  .view-root-tools-calculator .calc-nav-layout { grid-template-columns:minmax(0, 1fr) minmax(104px, 1.5fr) minmax(0, 1fr); }
-  .view-root-tools-calculator .calc-edge-stack { min-height:0; gap:3px; }
-  .view-root-tools-calculator .calc-nav-pad { grid-template-columns:repeat(3, minmax(0, 1fr)); grid-template-rows:repeat(3, minmax(0, 1fr)); gap:1px; padding:2px; border-radius:12px; }
-  .view-root-tools-calculator .calc-key,
-  .view-root-tools-calculator .calc-memory .calc-key,
-  .view-root-tools-calculator .calc-number-row .calc-key,
-  .view-root-tools-calculator .calc-bottom-row .calc-key,
-  .view-root-tools-calculator .calc-nav-pad .calc-key {
-    box-sizing:border-box; width:100%; min-height:0 !important; height:100%; padding:1px;
-    border-radius:7px; font-size:clamp(.56rem, 2.35vw, .78rem); line-height:1;
+  .calculator-screen .calc-keypad > * {
+    box-sizing:border-box; display:flex; flex:1 1 0; min-height:0; width:100%;
+    gap:clamp(2px,.5vh,5px);
   }
-  .view-root-tools-calculator .calc-number-row .calc-key { font-size:clamp(.82rem, 3.5vw, 1.12rem); }
-  .view-root-tools-calculator .calc-nav-pad .calc-key { font-size:clamp(.62rem, 2.4vw, .78rem); }
-  .view-root-tools-calculator .calc-history { flex:0 0 auto; margin:0; }
-  .view-root-tools-calculator .calc-history summary { min-height:24px; padding:4px 2px; font-size:.68rem; }
-  .view-root-tools-calculator .calc-device-note,
-  .view-root-tools-calculator .calc-help,
-  .view-root-tools-calculator .calc-integral { display:none !important; }
+  .calculator-screen .calc-key,
+  .calculator-screen .calc-keypad button {
+    box-sizing:border-box; flex:1 1 0; min-width:0; min-height:0 !important;
+    width:100%; height:100%; padding:1px 2px;
+    font-size:clamp(.68rem,2.7vw,.95rem); line-height:1.05;
+  }
+  .calculator-screen .calc-history { flex:0 0 auto; margin:0; }
+  .calculator-screen .calc-history summary { min-height:22px; padding:2px; }
 }
 @media (max-width: 380px) {
-  .view-root-tools-calculator .calculator-device { padding:4px; }
-  .view-root-tools-calculator .calc-nav-layout { grid-template-columns:minmax(0, 1fr) minmax(96px, 1.45fr) minmax(0, 1fr); gap:2px; }
+  .calculator-screen { height:calc(100dvh - 168px); max-height:calc(100dvh - 168px); padding:2px; }
+  .calculator-screen > .calculator-device { padding:3px; gap:3px; }
+  .calculator-screen .calc-keypad,
+  .calculator-screen .calc-keypad > * { gap:2px; }
+  .calculator-screen .calc-key,
+  .calculator-screen .calc-keypad button { font-size:clamp(.64rem,2.8vw,.86rem); }
 }
 """
 calc_css.write_text(calc_css.read_text(encoding="utf-8") + "\n" + calculator_overrides, encoding="utf-8")
