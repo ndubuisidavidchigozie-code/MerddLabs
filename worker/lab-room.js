@@ -417,8 +417,8 @@ export class LabRoom extends DurableObject {
           if (!ids.includes(body.avatarId)) throw new RoomError(400, "invalid_avatar");
           this.ctx.storage.sql.exec("UPDATE merdd_users SET avatar_id=?, updated_at=? WHERE id=?", body.avatarId, now, target.id);
         } else if (action === "CHANGE_DISPLAY_NAME") {
-          const name = typeof body.displayName === "string" ? body.displayName.trim().replace(/\\s+/g, " ") : "";
-          if (name.length < 2 || name.length > 32 || !/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._'’-]*$/u.test(name)) throw new RoomError(400, "invalid_display_name");
+          const name = typeof body.displayName === "string" ? body.displayName.trim().replace(/\s+/g, " ") : "";
+          if (name.length < 2 || name.length > 32 || !/^[\p{L}\p{N}][\p{L}\p{N} ._'’-]*$/u.test(name)) throw new RoomError(400, "invalid_display_name");
           const key = name.normalize("NFKC").toLocaleLowerCase("en");
           const duplicate = this.ctx.storage.sql.exec("SELECT id FROM merdd_users WHERE display_name_key=? AND id<>?", key, target.id).toArray()[0];
           if (duplicate) throw new RoomError(409, "display_name_taken");
