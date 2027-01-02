@@ -826,7 +826,7 @@ def main():
         raise SystemExit("Retired Atlas question dataset remains in Merdd 1.0")
     if "nigeria-atlas-practice.json" in read("sw.js"):
         raise SystemExit("Retired Atlas question dataset remains in the offline precache")
-    if re.search(r"\\.atlas-(?:map-hint|quiz|performance)", read("maps.css")):
+    if re.search(r"\.atlas-(?:map-hint|quiz|performance)", read("maps.css")):
         raise SystemExit("Retired Atlas quiz styling remains in Merdd 1.0")
     print("Account personalization, account-scoped storage, non-destructive legacy handling, and complete question-feature removal applied.")
 
