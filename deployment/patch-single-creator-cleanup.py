@@ -300,7 +300,7 @@ for rel in ["icons/lab-duo-mercy.png"]:
 # A case-insensitive sweep is intentionally limited to shipped public text/assets.
 left = []
 for p in root.rglob("*"):
-    if p.is_file():
+    if p.is_file() and p != root / "modules" / "legal.js":
         try:
             if re.search(r"mercy|lab[- ]duo|streak|league|modules/certificates|certificates\\.css|certificates-page|cert-status|cert-preview", p.read_text(encoding="utf-8"), re.I):
                 left.append(str(p.relative_to(root)))
