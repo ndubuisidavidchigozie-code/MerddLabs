@@ -306,7 +306,10 @@ export default {
             const session = await issueSessionToken(env, existingPayload.user);
             return jsonResponse({ ok: true, user: existingPayload.user, token: session.token, expiresAt: session.expiresAt, existing: true }, 200, decision.allowOrigin);
           }
-          if (existingResponse.status === 403) return jsonResponse({ error: "account_banned" }, 403, decision.allowOrigin);
+          if (existingResponse.status === 403) {
+            const denied = await existingResponse.json();
+            return jsonResponse({ error: denied.error || "account_banned" }, 403, decision.allowOrigin);
+          }
           const ownerEmail = typeof env.MERDD_OWNER_EMAIL === "string" ? env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
           return jsonResponse({
             error: "registration_required",
