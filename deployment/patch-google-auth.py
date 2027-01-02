@@ -20,7 +20,30 @@ if not reference_sheet.is_file():
     raise SystemExit("The approved 20-symbol avatar sheet is missing from design-references")
 avatar_dir = public / "avatars"
 avatar_dir.mkdir(exist_ok=True)
-shutil.copy2(reference_sheet, avatar_dir / "avatar-symbol-sheet.webp")
+
+# Build a square-cell SVG sprite without resampling or distorting the supplied artwork.
+# Each source tile is 384x307; the SVG preserves its aspect ratio and pads it vertically.
+import base64
+encoded_sheet = base64.b64encode(reference_sheet.read_bytes()).decode("ascii")
+cells = []
+for row in range(5):
+    for col in range(4):
+        x = col * 384
+        y = row * 384
+        source_x = -col * 384
+        source_y = -row * 307
+        cells.append(
+            f'<svg x="{x}" y="{y}" width="384" height="384" viewBox="0 0 384 307" '
+            f'preserveAspectRatio="xMidYMid meet" overflow="hidden">'
+            f'<image href="data:image/webp;base64,{encoded_sheet}" x="{source_x}" y="{source_y}" '
+            f'width="1536" height="1536" preserveAspectRatio="none"/></svg>'
+        )
+sprite = (
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'width="1536" height="1920" viewBox="0 0 1536 1920">'
+    + "".join(cells) + '</svg>'
+)
+(avatar_dir / "avatar-symbol-sheet.svg").write_text(sprite, encoding="utf-8")
 
 # Add the public Google OAuth client ID. This is intentionally not a client secret.
 config = public / "config.js"
