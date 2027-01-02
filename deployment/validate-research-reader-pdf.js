@@ -4,7 +4,7 @@ const root=path.resolve(process.argv[2]||'dist');
 const research=fs.readFileSync(path.join(root,'modules/research.js'),'utf8');
 const pdf=fs.readFileSync(path.join(root,'modules/research-pdf.js'),'utf8');
 function check(name,ok,detail=''){console.log((ok?'PASS ':'FAIL ')+name+(detail?' — '+detail:''));if(!ok)process.exitCode=1;}
-const openAt=research.indexOf("actions['research-open'] = async function (target) {");
+const openAt=research.lastIndexOf("actions['research-open'] = async function (target) {");
 const openEnd=research.indexOf("  function docMarkup(doc) {",openAt);
 const open=openAt>=0&&openEnd>openAt?research.slice(openAt,openEnd):'';
 check('Research reader opens immediately before IndexedDB loading',open.includes('rerenderResearch();')&&open.indexOf('rerenderResearch();')<open.indexOf('await DOCS.get(id)'));
