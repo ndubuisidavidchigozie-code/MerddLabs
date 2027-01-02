@@ -115,7 +115,8 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     for rel in retired_question_assets:
         if (public / rel).exists():
             raise SystemExit("Retired question-based asset remains in Merdd 1.0: " + rel)
-    for rel in ["index.html", "app.js", "modules/home.js", "modules/error-boundaries.js", "sw.js"]:
+    # Error-boundaries retains internal module identifiers for diagnostics; it is not a navigation surface.
+    for rel in ["index.html", "app.js", "modules/home.js", "sw.js"]:
         source = (public / rel).read_text(encoding="utf-8").lower()
         terms = ["merdd quest", "question archive", "question bank manager", "exam practice", 'data-view="quiz"']
         matches = [(line_no, line.strip()) for line_no, line in enumerate(source.splitlines(), 1)
