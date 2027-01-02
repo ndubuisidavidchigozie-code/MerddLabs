@@ -95,7 +95,7 @@ def patch_profiles():
     return rawWrite(storageKey(profile, 'merdd_articles'), own) && rawWrite(SHARED_ARTICLES_KEY, merged);
   }"""
     s, write_count = re.subn(
-        r"(?ms)^  function writeArticles\\(profile,\\s*value\\) \\{.*?^  \\}\\n",
+        r"(?ms)^  function writeArticles\(profile,\s*value\) \{.*?^  \}\n",
         "  " + write_articles.replace("\\n", "\\n  ") + "\\n",
         s,
         count=1,
