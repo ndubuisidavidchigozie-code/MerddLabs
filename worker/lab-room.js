@@ -172,6 +172,16 @@ function acceptedMessage(record, revision, updatedAt) {
   };
 }
 
+function constantTimeTextEqual(candidate, secret) {
+  if (typeof candidate !== "string" || typeof secret !== "string" || secret.length < 16) return false;
+  const length = Math.max(candidate.length, secret.length);
+  let difference = candidate.length ^ secret.length;
+  for (let i = 0; i < length; i += 1) {
+    difference |= (candidate.charCodeAt(i) || 0) ^ (secret.charCodeAt(i) || 0);
+  }
+  return difference === 0;
+}
+
 function safeClientHash(request) {
   const candidate = request.headers.get("X-Merdd-Client-IP-Hash") || "";
   return /^[a-f0-9]{64}$/i.test(candidate) ? candidate.toLowerCase() : "unknown";
@@ -316,8 +326,7 @@ export class LabRoom extends DurableObject {
         if (byEmail) throw new RoomError(409, "email_already_registered");
         const ownerEmail = typeof this.env.MERDD_OWNER_EMAIL === "string" ? this.env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "";
         const isOwner = !!ownerEmail && email === ownerEmail;
-        if (isOwner && (typeof this.env.MERDD_ADMIN_BOOTSTRAP_CODE !== "string"
-          || body.bootstrapCode !== this.env.MERDD_ADMIN_BOOTSTRAP_CODE)) {
+        if (isOwner && !constantTimeTextEqual(body.bootstrapCode, this.env.MERDD_ADMIN_BOOTSTRAP_CODE)) {
           throw new RoomError(403, "administrator_verification_required");
         }
         const nameKey = displayName.normalize("NFKC").toLocaleLowerCase("en");
