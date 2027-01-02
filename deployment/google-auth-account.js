@@ -51,8 +51,8 @@
       '.account-register{display:grid;gap:14px;margin-top:18px}.account-register[hidden]{display:none}',
       '.account-avatar-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}',
       '.account-avatar-option{display:grid;gap:5px;justify-items:center;padding:7px 3px;border:1px solid rgba(125,211,252,.17);border-radius:12px;background:rgba(255,255,255,.035);color:#cbd5e1;font-size:.65rem;cursor:pointer}',
-      '.account-avatar-option[aria-pressed=true]{border-color:#3b82f6;background:rgba(59,130,246,.18);box-shadow:0 0 0 1px rgba(59,130,246,.28)}',
-      '.account-avatar-art{width:42px;height:42px;border-radius:11px;background-image:url("./avatars/avatar-symbol-sheet.webp");background-size:400% 500%;background-repeat:no-repeat;background-color:#0a0e17}',
+      '.account-avatar-option[aria-pressed=true]{border-color:#3b82f6;background:rgba(59,130,246,.18);box-shadow:0 0 0 1px rgba(59,130,246,.28)}\n      '.account-admin-open{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.12);color:#dbeafe;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer}\n      '.account-admin-avatar{width:28px;height:28px;display:block;border-radius:50%;object-fit:cover;border:1px solid rgba(125,211,252,.55)}\n      '.account-admin-panel{width:min(100%,760px);max-height:min(94dvh,920px);overflow:auto}\n      '.account-admin-toolbar{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}\n      '.account-admin-list{display:grid;gap:10px;margin-top:14px}\n      '.account-admin-user{display:flex;gap:11px;align-items:center;padding:12px;border:1px solid rgba(148,163,184,.18);border-radius:14px;background:rgba(255,255,255,.035)}\n      '.account-admin-user-main{min-width:0;flex:1}.account-admin-user-main strong{display:block;overflow-wrap:anywhere}.account-admin-user-main small{display:block;color:#94a3b8;overflow-wrap:anywhere;margin-top:3px}\n      '.account-admin-user-actions{display:flex;gap:6px;flex-wrap:wrap}.account-admin-user-actions button,.account-admin-toolbar button{border:1px solid rgba(148,163,184,.24);border-radius:10px;padding:8px 10px;background:#17243a;color:#dbeafe;cursor:pointer;font-size:.75rem}\n      '.account-admin-danger{border-color:rgba(248,113,113,.45)!important;color:#fecaca!important}.account-admin-status{font-size:.68rem;color:#9bb0c9;margin-top:3px}\n      '.account-admin-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;border:1px solid rgba(125,211,252,.4);background:#0a0e17}\n      '.account-admin-close{float:right;border:0;background:transparent;color:#cbd5e1;font-size:1.3rem;cursor:pointer}\n      '.account-admin-note{color:#94a3b8;font-size:.78rem;line-height:1.5}.account-admin-file{display:none}\n      '@media(max-width:480px){.account-admin-user{align-items:flex-start;flex-wrap:wrap}.account-admin-user-actions{width:100%;padding-left:53px}.account-admin-user-actions button{flex:1}}',
+      '.account-avatar-art{width:46px;height:46px;aspect-ratio:1;border-radius:50%;overflow:hidden;border:1px solid rgba(125,211,252,.34);box-shadow:0 3px 12px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.06);background-image:url("./avatars/avatar-symbol-sheet.webp");background-size:400% 500%;background-repeat:no-repeat;background-color:#0a0e17}',
       '.account-error{color:#fca5a5;font-size:.82rem;min-height:1.2em}.account-email{font-size:.82rem;color:#9bb0c9;overflow-wrap:anywhere}',
       '.account-actions{display:flex;gap:10px;align-items:center}.account-actions>*{flex:1}',
       '@media(max-width:390px){.account-avatar-grid{gap:5px}.account-avatar-option{font-size:.58rem}.account-avatar-art{width:36px;height:36px}}'
@@ -87,6 +87,7 @@
       return false;
     }
     activeUser = payload.user;
+    mountAdminButton();
     var screen = document.getElementById('merdd-account-screen');
     if (screen) screen.remove();
     if (M.Access && M.Access.setIdentitySession) M.Access.setIdentitySession(payload.token, payload.user);
@@ -208,6 +209,135 @@
       window.google.accounts.id.renderButton(slot, {type:'standard',theme:'filled_blue',size:'large',shape:'pill',text:'continue_with',width:280});
     }
   }
+  function api(path, options) {
+    var token = storageRead(TOKEN_KEY);
+    var opts = options || {};
+    opts.headers = Object.assign({'Authorization':'Bearer ' + token}, opts.headers || {});
+    return window.fetch(endpoint + path, opts).then(async function (response) {
+      var payload = null; try { payload = await response.json(); } catch (error) {}
+      if (!response.ok) throw new Error(payload && payload.error || 'request_failed');
+      return payload || {};
+    });
+  }
+  function avatarMarkup(user, small) {
+    if (user && user.avatarData) return '<img class="' + (small ? 'account-admin-avatar' : 'account-admin-avatar') + '" src="' + escapeHtml(user.avatarData) + '" alt="">';
+    var index = avatars.findIndex(function (item) { return item[0] === (user && user.avatarId); });
+    if (index < 0) index = 0;
+    var x = [0,33.333,66.666,100][index % 4], y = [0,25,50,75,100][Math.floor(index / 4)];
+    return '<span class="account-admin-avatar" style="display:block;background-image:url(./avatars/avatar-symbol-sheet.webp);background-size:400% 500%;background-position:' + x + '% ' + y + '%"></span>';
+  }
+  function mountAdminButton() {
+    if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
+    var topbar = document.querySelector('.topbar');
+    if (!topbar || document.getElementById('merdd-admin-open')) return;
+    var button = document.createElement('button');
+    button.type = 'button'; button.id = 'merdd-admin-open'; button.className = 'account-admin-open';
+    button.innerHTML = avatarMarkup(activeUser, true) + '<span>Admin</span>';
+    button.addEventListener('click', showAdminPanel);
+    topbar.appendChild(button);
+  }
+  function showAdminPanel() {
+    if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
+    addStyles();
+    var old = document.getElementById('merdd-admin-screen'); if (old) old.remove();
+    var screen = document.createElement('section');
+    screen.id = 'merdd-admin-screen'; screen.className = 'access-screen account-screen';
+    screen.setAttribute('role','dialog'); screen.setAttribute('aria-modal','true');
+    screen.innerHTML = '<div class="access-card account-admin-panel">' +
+      '<button type="button" class="account-admin-close" id="merdd-admin-close" aria-label="Close administration">×</button>' +
+      '<p class="eyebrow">MERDD CONTROL</p><h1>Administration</h1>' +
+      '<p class="account-admin-note">Manage registered accounts. Deleting an account and banning its verified Google email and account ID prevents that identity from registering again.</p>' +
+      '<div class="account-admin-toolbar"><button type="button" id="merdd-admin-refresh">Refresh accounts</button><button type="button" id="merdd-admin-upload">Upload my profile picture</button><input class="account-admin-file" id="merdd-admin-file" type="file" accept="image/png,image/jpeg,image/webp"></div>' +
+      '<p id="merdd-admin-error" class="account-error" role="alert"></p><h2>Registered accounts</h2><div id="merdd-admin-users" class="account-admin-list">Loading accounts…</div>' +
+      '<h2 style="margin-top:24px">Blocked identities</h2><div id="merdd-admin-blocked" class="account-admin-list">Loading blocked identities…</div>' +
+      '<p class="account-admin-note">The owner account cannot be deleted. Removing an administrator is blocked if it would leave Merdd without an active administrator. Deletion and bans are recorded in the audit log.</p>' +
+      '</div>';
+    document.body.appendChild(screen);
+    document.getElementById('merdd-admin-close').addEventListener('click', function () { screen.remove(); });
+    document.getElementById('merdd-admin-refresh').addEventListener('click', loadAdminData);
+    document.getElementById('merdd-admin-upload').addEventListener('click', function () { document.getElementById('merdd-admin-file').click(); });
+    document.getElementById('merdd-admin-file').addEventListener('change', handleAdminImageUpload);
+    loadAdminData();
+  }
+  function adminError(message) {
+    var node = document.getElementById('merdd-admin-error'); if (node) node.textContent = message || '';
+  }
+  function loadAdminData() {
+    var usersNode = document.getElementById('merdd-admin-users');
+    var blockedNode = document.getElementById('merdd-admin-blocked');
+    if (!usersNode || !blockedNode) return;
+    usersNode.textContent = 'Loading accounts…'; blockedNode.textContent = 'Loading blocked identities…';
+    Promise.all([api('/api/admin/users'),api('/api/admin/blocked')]).then(function (results) {
+      var users = results[0].users || [], blocked = results[1].blocked || [];
+      usersNode.innerHTML = users.map(function (user) {
+        var protectedOwner = user.isOwner;
+        return '<article class="account-admin-user">' + avatarMarkup(user,true) +
+          '<div class="account-admin-user-main"><strong>' + escapeHtml(user.displayName) + '</strong><small>' + escapeHtml(user.email) + '</small><div class="account-admin-status">' + escapeHtml(user.role) + ' · ' + escapeHtml(user.state) + (protectedOwner ? ' · OWNER' : '') + '</div></div>' +
+          '<div class="account-admin-user-actions">' +
+          (user.id !== activeUser.id && !protectedOwner ? '<button type="button" data-admin-delete="' + escapeHtml(user.id) + '" class="account-admin-danger">Delete + ban</button>' : '') +
+          (user.id !== activeUser.id && !protectedOwner && user.state === 'ACTIVE' ? '<button type="button" data-admin-suspend="' + escapeHtml(user.id) + '">Suspend</button>' : '') +
+          (user.id !== activeUser.id && !protectedOwner && user.state === 'SUSPENDED' ? '<button type="button" data-admin-restore="' + escapeHtml(user.id) + '">Restore</button>' : '') +
+          (user.id !== activeUser.id && !protectedOwner && user.role === 'STUDENT' ? '<button type="button" data-admin-promote="' + escapeHtml(user.id) + '">Promote</button>' : '') +
+          (user.id !== activeUser.id && !protectedOwner && user.role === 'ADMINISTRATOR' ? '<button type="button" data-admin-revoke="' + escapeHtml(user.id) + '">Revoke admin</button>' : '') +
+          '</div></article>';
+      }).join('') || '<p class="account-admin-note">No accounts found.</p>';
+      blockedNode.innerHTML = blocked.map(function (entry) {
+        return '<article class="account-admin-user"><div class="account-admin-user-main"><strong>' + escapeHtml(entry.email) + '</strong><small>' + escapeHtml(entry.reason || 'Access revoked') + '</small><div class="account-admin-status">Blocked · ' + new Date(entry.createdAt).toLocaleString() + '</div></div></article>';
+      }).join('') || '<p class="account-admin-note">No blocked identities.</p>';
+    }).catch(function (error) {
+      usersNode.textContent = 'Could not load accounts.'; blockedNode.textContent = 'Could not load blocked identities.';
+      adminError(error.message === 'administrator_required' ? 'Administrator access is no longer active. Sign in again.' : 'Unable to load administration data. Check your connection.');
+    });
+  }
+  function handleAdminPanelClick(event) {
+    var actionButton = event.target.closest('[data-admin-delete],[data-admin-suspend],[data-admin-restore],[data-admin-promote],[data-admin-revoke]');
+    if (!actionButton) return;
+    var id = actionButton.getAttribute('data-admin-delete') || actionButton.getAttribute('data-admin-suspend') ||
+      actionButton.getAttribute('data-admin-restore') || actionButton.getAttribute('data-admin-promote') || actionButton.getAttribute('data-admin-revoke');
+    var action = actionButton.hasAttribute('data-admin-delete') ? 'DELETE_AND_BAN' :
+      actionButton.hasAttribute('data-admin-suspend') ? 'SUSPEND_ACCOUNT' :
+      actionButton.hasAttribute('data-admin-restore') ? 'RESTORE_ACCOUNT' :
+      actionButton.hasAttribute('data-admin-promote') ? 'PROMOTE_ADMIN' : 'REVOKE_ADMIN';
+    var message = action === 'DELETE_AND_BAN'
+      ? 'Delete this account and permanently block its verified Google email and account identity from joining Merdd? This cannot be undone from this screen.'
+      : action.replace(/_/g,' ').toLowerCase() + ' this account?';
+    if (!window.confirm(message)) return;
+    actionButton.disabled = true;
+    api('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:action,targetUserId:id,reason:'Removed by Merdd administrator'})})
+      .then(function () { adminError(action === 'DELETE_AND_BAN' ? 'Account deleted and identity permanently blocked.' : 'Account updated.'); loadAdminData(); })
+      .catch(function (error) { adminError(error.message === 'last_active_administrator' ? 'This is the last active administrator and cannot be removed.' : error.message === 'owner_account_protected' ? 'The owner account is protected.' : 'The account action failed. Refresh and try again.'); actionButton.disabled = false; });
+  }
+  function handleAdminImageUpload(event) {
+    var file = event.target.files && event.target.files[0]; event.target.value = '';
+    if (!file) return;
+    if (!/^image\\/(png|jpeg|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) { adminError('Choose a PNG, JPEG or WebP image under 8 MB.'); return; }
+    var reader = new FileReader();
+    reader.onerror = function () { adminError('The selected image could not be read.'); };
+    reader.onload = function () {
+      var image = new Image();
+      image.onerror = function () { adminError('The selected image is not a valid picture.'); };
+      image.onload = function () {
+        var side = Math.min(image.naturalWidth,image.naturalHeight);
+        var sx = Math.floor((image.naturalWidth-side)/2), sy = Math.floor((image.naturalHeight-side)/2);
+        var canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 512;
+        var context = canvas.getContext('2d');
+        if (!context) { adminError('Image processing is unavailable on this device.'); return; }
+        context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high';
+        context.drawImage(image,sx,sy,side,side,0,0,512,512);
+        var avatarData = canvas.toDataURL('image/webp',0.9);
+        if (avatarData.length > 500 * 1024) { adminError('This image is too large after processing. Choose another image.'); return; }
+        api('/api/admin/avatar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({avatarData:avatarData})})
+          .then(function (result) {
+            activeUser = result.user; storageWrite(USER_KEY,JSON.stringify(activeUser));
+            var button = document.getElementById('merdd-admin-open');
+            if (button) button.innerHTML = avatarMarkup(activeUser,true) + '<span>Admin</span>';
+            adminError('Profile picture uploaded. It has been center-cropped to a clean square and is displayed as a circle.');
+          }).catch(function () { adminError('The profile picture could not be saved. Check your connection and try again.'); });
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
   function start(onReady) {
     callback = typeof onReady === 'function' ? onReady : null;
     if (!endpoint || !clientId) { showLogin('Account sign-in is not configured. The workspace remains locked.'); return false; }
@@ -219,6 +349,7 @@
           if (response.ok && payload && payload.ok && payload.user) {
             activeUser = payload.user;
             storageWrite(USER_KEY, JSON.stringify(activeUser));
+            mountAdminButton();
             if (M.Access && M.Access.setIdentitySession) M.Access.setIdentitySession(token, activeUser);
             if (callback) callback(activeUser);
           } else {
@@ -236,6 +367,7 @@
     try { activeUser = JSON.parse(storageRead(USER_KEY) || 'null'); } catch (error) { activeUser = null; }
     return activeUser;
   }
-  function clear() { activeUser = null; pendingCredential = ''; nonce = ''; storageClear(); }
-  M.Account = {start:start, current:current, clear:clear, avatars:avatars.slice()};
+  function clear() { activeUser = null; pendingCredential = ''; nonce = ''; storageClear(); var button=document.getElementById('merdd-admin-open'); if(button)button.remove(); }
+  document.addEventListener('click',handleAdminPanelClick);
+  M.Account = {start:start, current:current, clear:clear, avatars:avatars.slice(), showAdminPanel:showAdminPanel};
 }());
