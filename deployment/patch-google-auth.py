@@ -255,14 +255,14 @@ index_text = index_path.read_text(encoding="utf-8")
 for relative in retired_public_assets:
     asset = "./" + relative
     index_text = re.sub(
-        r'<(?:script|link)\\b[^>]*(?:src|href)=["\\']' + re.escape(asset) + r'["\\'][^>]*>\\s*</script>|'
-        r'<link\\b[^>]*(?:src|href)=["\\']' + re.escape(asset) + r'["\\'][^>]*>',
+        r"<(?:script|link)\b[^>]*(?:src|href)=[\"']" + re.escape(asset) + r"[\"'][^>]*>\s*</script>|"
+        r"<link\b[^>]*(?:src|href)=[\"']" + re.escape(asset) + r"[\"'][^>]*>",
         "",
         index_text,
         flags=re.I,
     )
 index_text = re.sub(
-    r'<button\\b[^>]*data-view=["\\'](?:quiz|practice|mistake-bank)["\\'][^>]*>.*?</button>',
+    r"<button\b[^>]*data-view=[\"'](?:quiz|practice|mistake-bank)[\"'][^>]*>.*?</button>",
     "",
     index_text,
     flags=re.I | re.S,
