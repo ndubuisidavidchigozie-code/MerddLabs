@@ -511,6 +511,7 @@
       '<div class="account-admin-toolbar"><button type="button" id="merdd-admin-refresh">Refresh accounts</button><button type="button" id="merdd-admin-upload">Upload my profile picture</button><button type="button" id="merdd-admin-remove-avatar" class="account-admin-danger">Remove picture</button><input class="account-admin-file" id="merdd-admin-file" type="file" accept="image/png,image/jpeg,image/webp"></div>' +
       '<form id="merdd-admin-block-form" class="account-admin-toolbar"><input id="merdd-admin-block-email" type="email" autocomplete="off" required maxlength="254" placeholder="Google email to block" aria-label="Google email to block"><button type="submit" class="account-admin-danger">Block email</button></form>' +
       '<p id="merdd-admin-error" class="account-error" role="alert"></p><h2>Registered accounts</h2><div id="merdd-admin-users" class="account-admin-list">Loading accounts…</div>' +
+      '<h2 style="margin-top:24px">Published papers</h2><div id="merdd-admin-papers" class="account-admin-list">Loading published papers…</div>' +
       '<h2 style="margin-top:24px">Blocked identities</h2><div id="merdd-admin-blocked" class="account-admin-list">Loading blocked identities…</div>' +
       '<h2 style="margin-top:24px">Recent audit activity</h2><div id="merdd-admin-audit" class="account-admin-list">Loading audit log…</div>' +
       '<p class="account-admin-note">The owner account cannot be deleted. Removing an administrator is blocked if it would leave Merdd without an active administrator. Deletion and bans are recorded in the audit log.</p>' +
@@ -545,16 +546,17 @@
       usersNode.innerHTML = users.map(function (user) {
         var protectedOwner = user.isOwner;
         return '<article class="account-admin-user">' + avatarMarkup(user,true) +
-          '<div class="account-admin-user-main"><strong>' + escapeHtml(user.displayName) + '</strong><small>' + escapeHtml(user.email) + '</small><div class="account-admin-status">' + escapeHtml(user.role) + ' · ' + escapeHtml(user.state) + (protectedOwner ? ' · OWNER' : '') + '</div></div>' +
+          '<div class="account-admin-user-main"><strong>' + escapeHtml(user.displayName) + '</strong><small>' + escapeHtml(user.email) + '</small><div class="account-admin-status">' + escapeHtml(user.role) + ' · ' + escapeHtml(user.state) + (user.state === 'SUSPENDED' && user.suspendedUntil ? ' · until ' + new Date(user.suspendedUntil).toLocaleString() : '') + (protectedOwner ? ' · OWNER' : '') + '</div></div>' +
           '<div class="account-admin-user-actions">' +
           (!protectedOwner ? avatarSelect(user) : '') +
-          (user.id !== activeUser.id && !protectedOwner ? '<button type="button" data-admin-delete="' + escapeHtml(user.id) + '" class="account-admin-danger">Delete + ban</button>' : '') +
+          (user.id !== activeUser.id && !protectedOwner ? '<button type="button" data-admin-delete="' + escapeHtml(user.id) + '" class="account-admin-danger">Ban account</button>' : '') +
           (user.id !== activeUser.id && !protectedOwner && user.state === 'ACTIVE' ? '<button type="button" data-admin-suspend="' + escapeHtml(user.id) + '">Suspend</button>' : '') +
           (user.id !== activeUser.id && !protectedOwner && user.state === 'SUSPENDED' ? '<button type="button" data-admin-restore="' + escapeHtml(user.id) + '">Restore</button>' : '') +
           (user.id !== activeUser.id && !protectedOwner && user.role === 'STUDENT' ? '<button type="button" data-admin-promote="' + escapeHtml(user.id) + '">Promote</button>' : '') +
           (user.id !== activeUser.id && !protectedOwner && user.role === 'ADMINISTRATOR' ? '<button type="button" data-admin-revoke="' + escapeHtml(user.id) + '">Revoke admin</button>' : '') +
           '</div></article>';
       }).join('') || '<p class="account-admin-note">No accounts found.</p>';
+      loadAdminPapers();
       blockedNode.innerHTML = blocked.map(function (entry) {
         return '<article class="account-admin-user"><div class="account-admin-user-main"><strong>' + escapeHtml(entry.email) + '</strong><small>' + escapeHtml(entry.reason || 'Access revoked') + '</small><div class="account-admin-status">Blocked · ' + new Date(entry.createdAt).toLocaleString() + '</div></div></article>';
       }).join('') || '<p class="account-admin-note">No blocked identities.</p>';
@@ -565,6 +567,48 @@
       usersNode.textContent = 'Could not load accounts.'; blockedNode.textContent = 'Could not load blocked identities.'; auditNode.textContent = 'Could not load audit log.';
       adminError(error.message === 'administrator_required' ? 'Administrator access is no longer active. Sign in again.' : 'Unable to load administration data. Check your connection.');
     });
+  }
+  function loadAdminPapers() {
+    var node = document.getElementById('merdd-admin-papers');
+    if (!node) return;
+    node.textContent = 'Loading published papers…';
+    api('/api/records').then(function (payload) {
+      var records = Array.isArray(payload.records) ? payload.records : [];
+      var papers = records.filter(function (entry) {
+        var record = entry && entry.record, data = record && record.data;
+        if (!record || record.kind !== 'research' || !data || record.deleted) return false;
+        var publication = data.publication || {};
+        var status = String(publication.status || data.status || '').toLowerCase();
+        return status === 'published' || publication.published === true || data.published === true || !!(publication.publishedAt || data.publishedAt);
+      });
+      node.innerHTML = papers.map(function (entry) {
+        var record = entry.record, data = record.data || {};
+        var title = String(data.title || 'Untitled paper');
+        var author = String(data.author || (data.publication && data.publication.author) || 'Unknown author');
+        return '<article class="account-admin-user"><div class="account-admin-user-main"><strong>' + escapeHtml(title) + '</strong><small>By ' + escapeHtml(author) + '</small></div><div class="account-admin-user-actions"><button type="button" class="account-admin-danger" data-admin-paper-delete="' + escapeHtml(record.id) + '" data-admin-paper-revision="' + Number(entry.revision || 0) + '">Delete paper</button></div></article>';
+      }).join('') || '<p class="account-admin-note">No published papers found.</p>';
+    }).catch(function () {
+      node.textContent = 'Could not load published papers.';
+    });
+  }
+  function handleAdminPaperClick(event) {
+    var button = event.target.closest('[data-admin-paper-delete]');
+    if (!button) return;
+    var id = button.getAttribute('data-admin-paper-delete');
+    var revision = Number(button.getAttribute('data-admin-paper-revision'));
+    if (!id || !Number.isSafeInteger(revision) || revision < 0) {
+      adminError('This paper could not be identified. Refresh the list and try again.');
+      return;
+    }
+    if (!window.confirm('Permanently delete this published paper from Merdd?')) return;
+    button.disabled = true;
+    api('/api/records', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'research',id:id,deleted:true,baseRevision:revision})})
+      .then(function () { adminError('Published paper deleted.'); loadAdminPapers(); })
+      .catch(function (error) {
+        var messages = {administrator_required:'Administrator permission was not accepted. Sign in again.',revision_conflict:'This paper changed. Refresh the list and try again.',record_owner_required:'Administrator deletion was rejected by the server.'};
+        adminError(messages[error.message] || 'The paper could not be deleted. Refresh and try again.');
+        button.disabled = false;
+      });
   }
   function handleBlockEmail(event) {
     event.preventDefault();
@@ -599,13 +643,25 @@
       actionButton.hasAttribute('data-admin-suspend') ? 'SUSPEND_ACCOUNT' :
       actionButton.hasAttribute('data-admin-restore') ? 'RESTORE_ACCOUNT' :
       actionButton.hasAttribute('data-admin-promote') ? 'PROMOTE_ADMIN' : 'REVOKE_ADMIN';
+    var durationHours = 0;
+    if (action === 'SUSPEND_ACCOUNT') {
+      var entered = window.prompt('Suspend this account for how many hours? Enter a whole number from 1 to 8760 (up to one year).', '24');
+      if (entered === null) return;
+      durationHours = Number(String(entered).trim());
+      if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 8760) {
+        adminError('Enter a whole number of hours from 1 to 8760.');
+        return;
+      }
+    }
     var message = action === 'DELETE_AND_BAN'
-      ? 'Delete this account and permanently block its verified Google email and account identity from joining Merdd? This cannot be undone from this screen.'
-      : action.replace(/_/g,' ').toLowerCase() + ' this account?';
+      ? 'Ban this account permanently? The account will be deleted and its verified Google identity will be blocked from registering again.'
+      : action === 'SUSPEND_ACCOUNT'
+        ? 'Suspend this account for ' + durationHours + ' hour(s)? Access will return automatically when the time expires.'
+        : action.replace(/_/g,' ').toLowerCase() + ' this account?';
     if (!window.confirm(message)) return;
     actionButton.disabled = true;
-    api('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:action,targetUserId:id,reason:'Removed by Merdd administrator'})})
-      .then(function () { adminError(action === 'DELETE_AND_BAN' ? 'Account deleted and identity permanently blocked.' : 'Account updated.'); loadAdminData(); })
+    api('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:action,targetUserId:id,reason:'Removed by Merdd administrator',durationHours:durationHours})})
+      .then(function () { adminError(action === 'DELETE_AND_BAN' ? 'Account banned and deleted.' : action === 'SUSPEND_ACCOUNT' ? 'Account suspended. Access will return automatically when the period ends.' : 'Account updated.'); loadAdminData(); })
       .catch(function (error) { adminError(error.message === 'last_active_administrator' ? 'This is the last active administrator and cannot be removed.' : error.message === 'owner_account_protected' ? 'The owner account is protected.' : 'The account action failed. Refresh and try again.'); actionButton.disabled = false; });
   }
   function handleAdminImageRemove() {
@@ -693,6 +749,7 @@
   }
   function clear() { activeUser = null; pendingCredential = ''; nonce = ''; storageClear(); var button=document.getElementById('merdd-admin-open'); if(button)button.remove(); }
   document.addEventListener('click',handleAdminPanelClick);
+  document.addEventListener('click',handleAdminPaperClick);
   document.addEventListener('change',handleAdminAvatarChange);
   M.Account = {start:start, current:current, clear:clear, avatars:avatars.slice(), showAdminPanel:showAdminPanel};
 }());
