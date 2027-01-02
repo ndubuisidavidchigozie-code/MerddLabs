@@ -327,6 +327,7 @@ def remove_quest_surfaces():
     errors = errors.replace("    'question-manager': 'Question Bank Manager', ", " ")
     errors = errors.replace("    'practice': 'STEM Practice Centre', ", " ")
     errors = errors.replace("    'mistake-bank': 'Mistake Bank', ", " ")
+    errors = re.sub(r"(?m)^\s*['\"]?(?:quiz|exam-board-practice|question-manager|practice|mistake-bank)['\"]?\s*:\s*['\"][^'\"]*['\"],?\s*\n", "", errors, flags=re.I)
     errors = errors.replace("about: 'The Lab Duo'", "about: 'About Merdd'")
     errors = errors.replace("Component reset needed. Click here to reload this module.",
                             "This section needs to reload. Your other sections are still available.")
