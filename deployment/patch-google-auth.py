@@ -1,5 +1,6 @@
 from pathlib import Path
 import os
+import re
 import sys
 
 if len(sys.argv) != 2:
@@ -104,9 +105,18 @@ new_start = """  function start(callback) {
     setFrameLocked(true);
     return activate(account.id, account.displayName);
   }"""
-if old_start not in s:
-    raise SystemExit("Profile start block did not match")
-s = s.replace(old_start, new_start)
+if old_start in s:
+    s = s.replace(old_start, new_start)
+else:
+    # Accommodate small profile-startup edits across release archive versions.
+    s, replacements = re.subn(
+        r"  function start\(callback\) \{[\s\S]*?\n  \}",
+        new_start,
+        s,
+        count=1,
+    )
+    if replacements != 1:
+        raise SystemExit("Could not locate the profile start function in the release archive")
 s = s.replace("  function switchProfile() {\n    if (!ready", "  function switchProfile() {\n    if (M.Account && M.Account.current && M.Account.current()) return false;\n    if (!ready")
 s = s.replace("    active = '';\n    ready = false;\n    transitioning = false;", "    active = '';\n    activeDisplayName = '';\n    ready = false;\n    transitioning = false;")
 s = s.replace("current:function () { return ready && valid(active) ? active : ''; },", "current:function () { return ready && valid(active) ? activeDisplayName : ''; },")
