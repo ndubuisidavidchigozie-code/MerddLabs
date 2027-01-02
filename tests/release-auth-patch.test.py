@@ -79,12 +79,16 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
     if not account_client.is_file():
         raise SystemExit("Account client was not installed")
     account_text = account_client.read_text(encoding="utf-8")
-    for required_ui in ["function renderAvatarOptions()", "Choose your avatar", "Upload my profile picture", 'type="file" accept="image/png,image/jpeg,image/webp"', "/api/admin/avatar"]:
+    for required_ui in ["function renderAvatarOptions()", "Choose your avatar", "Upload my profile picture", "Remove picture", "function handleAdminImageRemove()", "width:42px!important", 'type="file" accept="image/png,image/jpeg,image/webp"', "/api/admin/avatar"]:
         if required_ui not in account_text:
             raise SystemExit(f"Account client is missing the expected role-specific avatar flow: {required_ui}")
     room_text = (release / "cloudflare" / "lab-room.js").read_text(encoding="utf-8")
     if "const allowedAvatars = new Set(" not in room_text or "!allowedAvatars.has(avatarId)" not in room_text:
         raise SystemExit("Worker does not restrict student registration to the preset avatar IDs")
+    if 'data !== "" && !/^data:image\\/webp;base64,' not in room_text:
+        raise SystemExit("Worker does not support securely clearing an uploaded profile image")
+    if "avatar_data=NULL" not in room_text:
+        raise SystemExit("Selecting a preset avatar does not clear the previous uploaded image")
     worker_text = (release / "cloudflare" / "worker.js").read_text(encoding="utf-8")
     admin_avatar_route = 'if (url.pathname === "/api/admin/avatar")'
     route_start = worker_text.find(admin_avatar_route)
