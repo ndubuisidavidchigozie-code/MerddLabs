@@ -7,6 +7,7 @@ on:
       - 'worker/**'
       - 'deployment/google-auth-account.js'
       - 'deployment/patch-google-auth.py'
+      - 'deployment/GOOGLE-AUTH-RBAC-SETUP.md'
       - 'Merdd-Labs-v10-release-candidate.zip'
       - 'tests/release-auth-patch.test.py'
       - 'tests/identity*.test.js'
