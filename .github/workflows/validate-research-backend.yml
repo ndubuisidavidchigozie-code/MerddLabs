@@ -7,6 +7,7 @@ on:
       - 'worker/**'
       - 'tests/research-backend.test.js'
       - 'deployment/patch-research-reader-pdf-fix.py'
+      - 'deployment/patch-emry-calculator-viewport.py'
       - 'deployment/validate-research-reader-pdf.js'
       - 'Merdd-Labs-v10-release-candidate.zip'
       - '.github/workflows/validate-research-backend.yml'
@@ -49,6 +50,8 @@ jobs:
           node --check "$PUBLIC_DIR/modules/research.js"
           node --check "$PUBLIC_DIR/modules/research-pdf.js"
           node deployment/validate-research-reader-pdf.js "$PUBLIC_DIR"
+          python3 deployment/patch-emry-calculator-viewport.py "$PUBLIC_DIR"
+          node --check "$PUBLIC_DIR/modules/research-finder.js"
       - name: Check Worker JavaScript syntax
         run: |
           node --check worker/index.js
