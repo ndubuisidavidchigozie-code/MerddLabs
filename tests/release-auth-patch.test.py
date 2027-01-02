@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import re
+import json
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,24 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         print(personalization.stderr, file=sys.stderr)
         raise SystemExit(personalization.returncode)
 
+    anatomy = (public / "modules" / "anatomy.js").read_text(encoding="utf-8")
+    science_ui = (public / "modules" / "science-ui.js").read_text(encoding="utf-8")
+    science_engine = (public / "modules" / "science-engine.js").read_text(encoding="utf-8")
+    anatomy_data = json.loads((public / "data" / "anatomy-structures.json").read_text(encoding="utf-8"))
+    if re.search(r"quiz|question|jambRelevance|quizFunction|anatomy-jamb", anatomy, re.I):
+        raise SystemExit("Anatomy knowledge-check or exam-board feature remains in Merdd 1.0")
+    if '"quizFunction"' in json.dumps(anatomy_data) or '"jambRelevance"' in json.dumps(anatomy_data):
+        raise SystemExit("Retired anatomy quiz or exam-board data remains in Merdd 1.0")
+    if re.search(r"practice|question|quiz|mistake", science_ui, re.I):
+        raise SystemExit("Science question-practice UI remains in Merdd 1.0")
+    if re.search(r"practice|question|quiz", science_engine, re.I):
+        raise SystemExit("Science question generator remains in Merdd 1.0")
+    if "anatomy-flashcard" not in anatomy or "science-solve" not in science_ui:
+        raise SystemExit("Removing question features damaged Anatomy flashcards or Science solvers")
+    if re.search(r"\\.anatomy-(?:quiz|answer|question|jamb)", (public / "anatomy.css").read_text(encoding="utf-8")):
+        raise SystemExit("Retired Anatomy quiz styling remains in Merdd 1.0")
+    if re.search(r"\\.science-(?:practice|question|mistakes)", (public / "scientific-tools.css").read_text(encoding="utf-8")):
+        raise SystemExit("Retired Science practice styling remains in Merdd 1.0")
     games = (public / "modules" / "games.js").read_text(encoding="utf-8")
     if re.search(r"quiz|question|periodic-start|periodic-answer|periodic-next|formula match|M\.periodicGame|M\.formulaGame|M\.gameMode", games, re.I):
         raise SystemExit("Periodic-table quiz or formula game remains in Merdd 1.0")
