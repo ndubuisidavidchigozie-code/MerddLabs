@@ -51,7 +51,7 @@
       .account-avatar-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
       .account-avatar-option{display:grid;gap:5px;justify-items:center;padding:7px 3px;border:1px solid rgba(125,211,252,.17);border-radius:12px;background:rgba(255,255,255,.035);color:#cbd5e1;font-size:.65rem;cursor:pointer}
       .account-avatar-option[aria-pressed=true]{border-color:#3b82f6;background:rgba(59,130,246,.18);box-shadow:0 0 0 1px rgba(59,130,246,.28)}
-      .account-avatar-art{width:46px;height:46px;aspect-ratio:1;border-radius:50%;overflow:hidden;border:1px solid rgba(125,211,252,.34);box-shadow:0 3px 12px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.06);background-image:url("./avatars/avatar-symbol-sheet.webp");background-size:400% 500%;background-repeat:no-repeat;background-color:#0a0e17}
+      .account-avatar-art{width:46px;height:46px;aspect-ratio:1;border-radius:50%;overflow:hidden;border:1px solid rgba(125,211,252,.34);box-shadow:0 3px 12px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.06);background-image:url("./avatars/avatar-symbol-sheet.svg");background-size:400% 500%;background-repeat:no-repeat;background-color:#0a0e17}
       .account-error{color:#fca5a5;font-size:.82rem;min-height:1.2em}
       .account-email{font-size:.82rem;color:#9bb0c9;overflow-wrap:anywhere}
       .account-admin-open{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.12);color:#dbeafe;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer}
@@ -243,7 +243,7 @@
     var index = avatars.findIndex(function (item) { return item[0] === (user && user.avatarId); });
     if (index < 0) index = 0;
     var x = [0,33.333,66.666,100][index % 4], y = [0,25,50,75,100][Math.floor(index / 4)];
-    return '<span class="account-admin-avatar" style="display:block;background-image:url(./avatars/avatar-symbol-sheet.webp);background-size:400% 500%;background-position:' + x + '% ' + y + '%"></span>';
+    return '<span class="account-admin-avatar" style="display:block;background-image:url(./avatars/avatar-symbol-sheet.svg);background-size:400% 500%;background-position:' + x + '% ' + y + '%"></span>';
   }
   function mountAdminButton() {
     if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
