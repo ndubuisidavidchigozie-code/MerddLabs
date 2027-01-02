@@ -248,7 +248,7 @@ export function restoreExpiredSuspension(sql, row) {
   return sql.exec("SELECT * FROM merdd_users WHERE id=?", row.id).toArray()[0] || row;
 }
 
-class LabRoom extends DurableObject {
+export class LabRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.env = env;
