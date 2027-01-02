@@ -264,4 +264,71 @@ export default {
     if (url.pathname === "/api/session") {
       if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, OPTIONS" });
       const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
-      if (!claims) return jsonResponse --- TRUNCATED --- 14,846 chars
+      if (!claims) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+      return jsonResponse({ ok: true, expiresAt: claims.exp }, 200, decision.allowOrigin);
+    }
+
+    if (url.pathname === "/api/records" || url.pathname === "/api/records/batch") {
+      const isBatch = url.pathname === "/api/records/batch";
+      if (request.method === "GET" && !isBatch) {
+        const claims = await verifySessionToken(bearerToken(request.headers.get("Authorization")), env);
+        if (!claims) return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+        try {
+          const response = await roomStub(env).fetch("https://room.internal/api/records", { method: "GET" });
+          return withCorsAndSecurity(response, decision.allowOrigin);
+        } catch {
+          return jsonResponse({ error: "backend_unavailable" }, 503, decision.allowOrigin);
+        }
+      }
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: isBatch ? "POST, OPTIONS" : "GET, POST, OPTIONS" });
+      // The code itself never leaves the access endpoint; every read/write requires a signed session.
+      if (!await verifySessionToken(bearerToken(request.headers.get("Authorization")), env)) {
+        return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+      }
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+
+      let body;
+      let ipHash;
+      try {
+        body = await readBoundedBody(request, isBatch ? MAX_BATCH_REQUEST_BYTES : MAX_REQUEST_BYTES);
+        ipHash = await hashClientIp(request, env);
+      } catch (error) {
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "bad_request" }, 400, decision.allowOrigin);
+      }
+
+      try {
+        const response = await roomStub(env).fetch("https://room.internal" + url.pathname, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Merdd-Client-IP-Hash": ipHash,
+          },
+          body,
+        });
+        return withCorsAndSecurity(response, decision.allowOrigin);
+      } catch {
+        return jsonResponse({ error: "backend_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/live") {
+      if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, OPTIONS" });
+      if (!decision.allowOrigin || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return jsonResponse({ error: "websocket_required" }, 426, decision.allowOrigin);
+      }
+      if (!await verifySessionToken(sessionTokenFromSocket(request), env)) {
+        return jsonResponse({ error: "unauthorized" }, 401, decision.allowOrigin, { "WWW-Authenticate": "Bearer" });
+      }
+      try {
+        const response = await roomStub(env).fetch(request);
+        if (response.status === 101) return response;
+        return withCorsAndSecurity(response, decision.allowOrigin);
+      } catch {
+        return jsonResponse({ error: "backend_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    return jsonResponse({ error: "not_found" }, 404, decision.allowOrigin);
+  },
+};
