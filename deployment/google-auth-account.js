@@ -377,7 +377,7 @@
     }
   }
   function api(path, options) {
-    var adminRequest = path.indexOf('/api/admin/') === 0;
+    var adminRequest = path.indexOf('/api/admin/') === 0 || path === '/api/records';
     if (adminRequest && (!adminToken || Date.now() >= adminTokenExpiresAt)) {
       adminToken = ''; adminTokenExpiresAt = 0;
       var panel = document.getElementById('merdd-admin-screen'); if (panel) panel.remove();
