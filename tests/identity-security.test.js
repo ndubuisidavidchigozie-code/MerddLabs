@@ -335,12 +335,16 @@ test("timed suspension is bounded, persisted, displayed and automatically expire
   assert.ok(room.includes('suspendedUntil: Number(row.suspended_until || 0)'));
   assert.ok(accountClient.includes('data-admin-suspend'));
   assert.ok(accountClient.includes('how many hours?'));
+  assert.ok(accountClient.includes('durationHours:durationHours'));
+  assert.ok(accountClient.includes("document.addEventListener('click',handleAdminPanelClick)"));
   assert.ok(accountClient.includes('Access will return automatically'));
 });
 
 test("administrator panel exposes permanent account ban and published-paper deletion controls", () => {
   assert.ok(accountClient.includes('>Ban account</button>'));
+  assert.ok(accountClient.includes("actionButton.hasAttribute('data-admin-delete') ? 'DELETE_AND_BAN'"));
   assert.ok(accountClient.includes('data-admin-paper-delete'));
+  assert.ok(accountClient.includes("document.addEventListener('click',handleAdminPaperClick)"));
   assert.ok(accountClient.includes("api('/api/records', {method:'POST'"));
   assert.ok(recordPermissions.includes('Tombstones intentionally contain no data payload'));
   assert.ok(room.includes('PAPER_DELETED'));
