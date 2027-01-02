@@ -154,6 +154,12 @@ function validateRecordObject(record) {
 function parseAndValidateRecord(bytes) {
   return validateRecordObject(parseJsonBytes(bytes));
 }
+function assertRecordPermission(record, request) {
+  if (record.deleted !== true) return;
+  const actorId = request.headers.get("X-Merdd-User-Id") || "";
+  const actorRole = request.headers.get("X-Merdd-User-Role") || "";
+  if (!actorId || actorRole !== "ADMINISTRATOR") throw new RoomError(403, "administrator_required");
+}
 
 function acceptedMessage(record, revision, updatedAt) {
   return {
@@ -264,9 +270,13 @@ export class LabRoom extends DurableObject {
     try {
       const bytes = await readBoundedBody(request);
       const { record, serialized, baseRevision } = parseAndValidateRecord(bytes);
+      assertRecordPermission(record, request);
       this.consumeWriteBudget(safeClientHash(request), 1);
       const { accepted, changed } = this.storeRecord(record, serialized, baseRevision);
-      if (changed) this.broadcast(accepted);
+      if (changed) {
+        if (record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", record.id, null, record);
+        this.broadcast(accepted);
+      }
       return jsonResponse(accepted, 200);
     } catch (error) {
       if (error instanceof RoomError) {
@@ -387,6 +397,10 @@ export class LabRoom extends DurableObject {
       }
     }
 
+    if (url.pathname === "/internal/identity/list" && request.method === "GET") {
+      const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_users ORDER BY created_at ASC LIMIT 500").toArray();
+      return jsonResponse({ users: rows.map(row => this.publicUser(row)) }, 200);
+    }
     if (url.pathname === "/internal/identity/audit" && request.method === "GET") {
       const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_audit_log ORDER BY created_at DESC LIMIT 200").toArray();
       return jsonResponse({ entries: rows.map(row => ({
@@ -498,9 +512,13 @@ export class LabRoom extends DurableObject {
             return;
           }
           try {
+            assertRecordPermission(entry.record, request);
             const { accepted, changed } = this.storeRecord(entry.record, entry.serialized, entry.baseRevision);
             results[index] = { ok: true, ...accepted };
-            if (changed) changedMessages.push(accepted);
+            if (changed) {
+              if (entry.record.deleted === true) this.writeAudit(request.headers.get("X-Merdd-User-Id"), "PAPER_DELETED", "RESEARCH_RECORD", entry.record.id, null, entry.record);
+              changedMessages.push(accepted);
+            }
           } catch (error) {
             if (!(error instanceof RoomError)) throw error;
             results[index] = { ok: false, status: error.status, error: error.code, kind: entry.record.kind, id: entry.record.id, ...error.details };
