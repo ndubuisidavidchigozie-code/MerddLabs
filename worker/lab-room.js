@@ -1093,3 +1093,5 @@ class LabRoom extends DurableObject {
     // Do not log client payloads, IP identifiers, or bearer credentials.
   }
 }
+
+export { LabRoom };
