@@ -193,3 +193,14 @@ test("password recovery requires a fresh Google nonce, a single-use server chall
   assert.ok(room.includes("current_account_password_required"));
   assert.ok(room.includes("DELETE FROM recovery_challenges WHERE user_id=?"));
 });
+
+test("recovery challenge creation is IP-rate-limited and every reset attempt consumes its one-time challenge", () => {
+  assert.ok(room.includes("CREATE TABLE IF NOT EXISTS recovery_attempts"));
+  assert.ok(room.includes("recovery_attempts(client_hash,window_started_at,attempts)"));
+  assert.ok(room.includes("Consume the challenge before checking any password"));
+  assert.ok(room.includes("account_password_must_differ"));
+  assert.ok(room.includes("administrator_password_must_differ"));
+  assert.ok(accountClient.includes("Forgot a Merdd password?"));
+  assert.ok(accountClient.includes("recovery-google-slot"));
+  assert.ok(accountClient.includes("sessionsRevoked"));
+});
