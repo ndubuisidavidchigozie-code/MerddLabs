@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { authorizeRecord } from "../worker/record-permissions.js";
 
 const worker = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
 const room = readFileSync(new URL("../worker/lab-room.js", import.meta.url), "utf8");
+const recordPermissions = readFileSync(new URL("../worker/record-permissions.js", import.meta.url), "utf8");
 const accountClient = readFileSync(new URL("../deployment/google-auth-account.js", import.meta.url), "utf8");
 const releasePatcher = readFileSync(new URL("../deployment/patch-google-auth.py", import.meta.url), "utf8");
 
@@ -33,10 +35,66 @@ test("the owner account cannot be demoted or deleted and the last active adminis
 });
 
 test("Research deletion requires administrator role at the storage boundary and creates an audit record", () => {
-  assert.ok(room.includes("function assertRecordPermission(record, request)"));
-  assert.ok(room.includes('actorRole !== "ADMINISTRATOR"'));
+  assert.ok(room.includes("function assertRecordPermission(record, request, existingRecord)"));
+  assert.ok(recordPermissions.includes('actorRole === "ADMINISTRATOR"'));
   assert.ok(room.includes("PAPER_DELETED"));
   assert.ok(room.includes("previousRecord"));
+});
+
+test("research ownership and paper authorship are bound to the verified Google account", () => {
+  assert.ok(worker.includes('"X-Merdd-User-Display-Name": encodeURIComponent(String(user.displayName || ""))'));
+  assert.ok(room.includes("authorizeRecord(record, request, existingRecord)"));
+  assert.ok(recordPermissions.includes("record_owner_required"));
+  assert.ok(recordPermissions.includes("record_owner_unverified"));
+
+  const request = (id, role, name) => new Request("https://merdd.test/api/records", {
+    headers: {
+      "X-Merdd-User-Id": id,
+      "X-Merdd-User-Role": role,
+      "X-Merdd-User-Display-Name": encodeURIComponent(name)
+    }
+  });
+
+  const paper = {
+    kind:"research",
+    id:"paper-1",
+    data:{
+      ownerProfile:"account-a",
+      author:"Forged author",
+      publication:{author:"Forged author"}
+    }
+  };
+  assert.deepEqual(authorizeRecord(paper, request("account-a", "STUDENT", "Ayo"), null), {ok:true});
+  assert.equal(paper.data.ownerUserId, "account-a");
+  assert.equal(paper.data.ownerAccountId, "account-a");
+  assert.equal(paper.data.author, "Ayo");
+  assert.equal(paper.data.publication.author, "Ayo");
+
+  const crossAccountEdit = structuredClone(paper);
+  crossAccountEdit.data.title = "Changed by another account";
+  assert.equal(authorizeRecord(crossAccountEdit, request("account-b", "STUDENT", "Mira"), paper).code,
+    "record_owner_required");
+
+  const ownerEdit = structuredClone(paper);
+  ownerEdit.data.author = "Forged replacement";
+  ownerEdit.data.publication.author = "Forged replacement";
+  assert.deepEqual(authorizeRecord(ownerEdit, request("account-a", "STUDENT", "Ayo Updated"), paper), {ok:true});
+  assert.equal(ownerEdit.data.author, "Ayo", "published author attribution remains the original display-name snapshot");
+  assert.equal(ownerEdit.data.publication.author, "Ayo");
+
+  const legacy = {kind:"research", data:{author:"David"}};
+  const legacyUpdate = {kind:"research", data:{author:"Ayo"}};
+  assert.equal(authorizeRecord(legacyUpdate, request("account-a", "STUDENT", "Ayo"), legacy).code,
+    "record_owner_unverified");
+
+  const deniedDelete = {kind:"research", deleted:true, data:{}};
+  assert.equal(authorizeRecord(deniedDelete, request("account-a", "STUDENT", "Ayo"), paper).code,
+    "administrator_required");
+  assert.deepEqual(authorizeRecord(deniedDelete, request("admin-a", "ADMINISTRATOR", "Admin"), paper), {ok:true});
+
+  const chunk = {kind:"research-doc", data:{content:"immutable manuscript chunk"}};
+  assert.deepEqual(authorizeRecord(chunk, request("account-a", "STUDENT", "Ayo"), null), {ok:true});
+  assert.equal(chunk.data.ownerUserId, "account-a");
 });
 
 test("deleted accounts are permanently blocked by verified Google email and subject", () => {
