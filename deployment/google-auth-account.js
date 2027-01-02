@@ -98,12 +98,12 @@
   }
   function saveSession(payload) {
     if (!payload || !payload.token || !payload.user || !payload.user.id) {
-      showError('The account service returned an incomplete session. Please try again.');
+      showError('Merdd could not finish signing you in. Try again.');
       return false;
     }
     if (!storageWrite(TOKEN_KEY, payload.token) || !storageWrite(USER_KEY, JSON.stringify(payload.user))) {
       storageClear();
-      showError('This browser could not save your account session. Enable site storage and try again.');
+      showError('Your browser could not save your sign-in. Check that site storage is enabled, then try again.');
       return false;
     }
     activeUser = payload.user;
@@ -131,33 +131,38 @@
       }
       if (!result.response.ok) {
         var messages = {
-          administrator_verification_required:'The administrator verification code is incorrect or not configured.',
-          invalid_account_password:'The Merdd account password must be at least 12 characters and match its confirmation.',
-          invalid_administrator_password:'The separate administrator password must be at least 12 characters, match its confirmation, and differ from the account password.',
-          administrator_password_required:'An administrator password is required for the owner account.',
-          account_already_registered:'This Google account already has a Merdd account. Sign in instead of registering again.',
-          display_name_taken:'That display name is already in use. Choose another.',
-          email_already_registered:'This email is already linked to another account. Contact an administrator.',
-          account_not_found:'Account not found. Start registration again.',
-          account_banned:'This Google account has been blocked from Merdd by an administrator.',
-          account_suspended:'This account is suspended. Contact a Merdd administrator.',
-          google_auth_not_configured:'Google sign-in is not configured correctly on the account service.',
-          google_verification_unavailable:'The account service could not reach Google to verify sign-in. Try again later.',
-          google_signing_keys_unavailable:'Google sign-in verification is temporarily unavailable. Try again later.',
-          unverified_google_identity:'Google returned an identity that did not pass verification. Check the configured OAuth client and try again.',
-          invalid_google_token:'Google returned an invalid sign-in token. Start sign-in again.',
-          invalid_google_signature:'Google sign-in token signature verification failed.',
-          unknown_google_signing_key:'Google sign-in key could not be verified. Try again.',
-          authentication_unavailable:'The account service encountered an internal authentication error. Try again later.'
+          administrator_verification_required:'The administrator verification code was not accepted. Check it and try again.',
+          invalid_account_password:'Use a Merdd account password with at least 12 characters, then confirm it.',
+          invalid_administrator_password:'Your administrator password must be at least 12 characters, match its confirmation, and differ from your Merdd password.',
+          administrator_password_required:'Set a separate administrator password to finish setting up the owner account.',
+          account_password_required:'Enter your Merdd account password to continue.',
+          invalid_credentials:'That email and password do not match a Merdd account. Check them and try again.',
+          rate_limited:'There have been too many attempts. Wait a little before trying again.',
+          account_already_registered:'This Google account already has a Merdd account. Sign in instead.',
+          display_name_taken:'That display name is already in use. Choose another one.',
+          email_already_registered:'This email is already linked to a Merdd account. Contact the administrator if you need help.',
+          account_not_found:'We could not find a Merdd account linked to this Google account. Register first.',
+          account_banned:'This Google account cannot register for Merdd. Contact the administrator if you think this is a mistake.',
+          account_suspended:'This Merdd account is currently suspended. Contact the administrator for help.',
+          google_auth_not_configured:'Google sign-in is not available right now. Contact the administrator.',
+          google_verification_unavailable:'Google sign-in could not be verified just now. Check your connection and try again.',
+          google_signing_keys_unavailable:'Google sign-in is temporarily unavailable. Try again in a moment.',
+          unverified_google_identity:'Google could not verify this sign-in. Make sure you are using the Google account linked to Merdd.',
+          invalid_google_token:'Your Google sign-in could not be verified. Start again.',
+          invalid_google_signature:'Google could not verify this sign-in. Start again.',
+          unknown_google_signing_key:'Google sign-in could not be verified. Try again in a moment.',
+          authentication_unavailable:'Merdd could not complete sign-in right now. Try again in a moment.'
         };
         var errorCode = result.payload && typeof result.payload.error === 'string' ? result.payload.error : 'invalid_error_response';
         var diagnostic = result.payload && typeof result.payload.diagnostic === 'string' ? result.payload.diagnostic : '';
-        var message = messages[errorCode] || 'Sign-in failed. Check your connection and try again.';
-        // Always expose safe transport metadata so a generic server error cannot hide
-        // whether the Worker supplied a stage-level diagnostic.
-        var details = ' (HTTP ' + result.response.status + '; code: ' + errorCode;
-        details += '; stage: ' + (/^[a-z_]{3,48}$/.test(diagnostic) ? diagnostic : 'not supplied') + ')';
-        message += details;
+        var message = messages[errorCode] || 'Merdd could not complete sign-in. Check your connection and try again.';
+        if (window.console && typeof window.console.warn === 'function') {
+          window.console.warn('[Merdd account sign-in]', {
+            status: result.response.status,
+            code: errorCode,
+            stage: /^[a-z_]{3,48}$/.test(diagnostic) ? diagnostic : 'not supplied'
+          });
+        }
         showError(message);
         return;
       }
@@ -306,7 +311,7 @@
     showScreen(
       '<div class="access-brand"><img src="./icons/merdd-md-192.png" alt="M+D"><span><strong>merdd labs</strong><small>SECURE SCHOOL WORKSPACE</small></span></div>' +
       '<p class="eyebrow">GOOGLE ACCOUNT</p><h1>Sign in to Merdd</h1>' +
-      '<p class="muted access-copy">The shared workspace passcode is accepted. Sign in with your Google account to open your own student or administrator account.</p>' +
+      '<p class="muted access-copy">The access passcode is correct. Now sign in with your Google account.</p>' +
       '<div id="google-signin-slot" class="account-google-slot"></div>' +
       '<div class="account-register"><p class="eyebrow">OR USE YOUR MERDD PASSWORD</p><form id="merdd-password-login" class="account-register"><div><label class="field-label" for="merdd-login-email">Google account email</label><input class="field" id="merdd-login-email" type="email" autocomplete="username" required maxlength="254"></div><div><label class="field-label" for="merdd-login-password">Merdd account password</label><input class="field" id="merdd-login-password" type="password" autocomplete="current-password" required maxlength="128"></div><button class="btn-primary" type="submit">Sign in with password</button></form></div>' +
       '<button class="profile-logout" type="button" id="account-forgot-password">Forgot a Merdd password?</button>' +
@@ -336,7 +341,7 @@
         showError(error.message === 'rate_limited' ? 'Too many attempts. Wait before trying again.' : 'Email or password is incorrect.');
       }).finally(function () { if (button.isConnected) { button.disabled = false; button.textContent = 'Sign in with password'; } });
     });
-    if (!clientId) { showError('Google sign-in is not configured on this release.'); return; }
+    if (!clientId) { showError('Google sign-in is not available in this version of Merdd. Contact the administrator.'); return; }
     loadGoogleIdentity();
   }
   function loadGoogleIdentity() {
@@ -347,7 +352,7 @@
       script.src = 'https://accounts.google.com/gsi/client';
       script.async = true; script.defer = true; script.dataset.merddGoogleIdentity = 'true';
       script.onload = initializeGoogle;
-      script.onerror = function () { showError('Google sign-in could not load. Check your connection.'); };
+      script.onerror = function () { showError('Google sign-in could not load. Check your connection and try again.'); };
       document.head.appendChild(script);
     } else {
       script.addEventListener('load', initializeGoogle, {once:true});
@@ -619,8 +624,8 @@
         var reason = error && error.message ? error.message : 'request_failed';
         adminError(reason === 'administrator_reauthentication_required' ? 'Administrator session expired. Sign in again and retry.' :
           reason === 'administrator_required' ? 'Administrator permission was not accepted. Sign in again and retry.' :
-          reason === 'invalid_avatar_image' ? 'The server rejected the removal request. The staging Worker may need the matching update.' :
-          'Picture removal failed (' + reason + '). Refresh and retry.');
+          reason === 'invalid_avatar_image' ? 'Merdd could not remove the picture right now. Try again in a moment.' :
+          'Merdd could not remove the picture. Check your connection and try again.');
         if (button) button.disabled = false;
       });
   }
@@ -650,7 +655,7 @@
             if (button) button.innerHTML = avatarMarkup(activeUser,true) + '<span>Admin</span>';
             var removeButton = document.getElementById('merdd-admin-remove-avatar');
             if (removeButton) removeButton.disabled = false;
-            adminError('Profile picture uploaded. It has been center-cropped to a clean square and is displayed as a circle.');
+            adminError('Your picture has been saved and fitted to the circular profile image.');
           }).catch(function () { adminError('The profile picture could not be saved. Check your connection and try again.'); });
       };
       image.src = reader.result;
