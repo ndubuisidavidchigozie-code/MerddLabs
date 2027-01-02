@@ -392,7 +392,8 @@ export default {
           method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
           body: JSON.stringify({ userId: user.id, password: body.password })
         });
-        if (!response.ok) return jsonResponse({ error: "invalid_credentials" }, response.status, decision.allowOrigin);
+        if (!response.ok) return jsonResponse({ error: response.status === 429 ? "rate_limited" : "invalid_credentials" }, response.status, decision.allowOrigin,
+          response.headers.get("Retry-After") ? { "Retry-After": response.headers.get("Retry-After") } : {});
         const adminSession = await issueSessionToken(env, user, true);
         return jsonResponse({ ok: true, token: adminSession.token, expiresAt: adminSession.expiresAt }, 200, decision.allowOrigin);
       } catch (error) {
