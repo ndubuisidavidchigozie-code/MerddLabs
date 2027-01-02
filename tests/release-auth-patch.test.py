@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -104,5 +105,45 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         for path, error in failures:
             print(f"Syntax error in {path}:\n{error}", file=sys.stderr)
         raise SystemExit(f"{len(failures)} JavaScript syntax checks failed")
+
+# Verify the patcher can target an isolated preview without inheriting production endpoints.
+with tempfile.TemporaryDirectory(prefix="merdd-v10-staging-") as temp:
+    temp_path = Path(temp)
+    with zipfile.ZipFile(ARCHIVE) as archive:
+        archive.extractall(temp_path)
+    public = temp_path / "merdd-phase4" / "public"
+    staging_env = os.environ.copy()
+    staging_env.update({
+        "MERDD_GOOGLE_CLIENT_ID": "staging-client-id.apps.googleusercontent.com",
+        "MERDD_WORKER_URL": "https://merdd-auth-staging.david35ij.workers.dev",
+        "MERDD_ALLOWED_ORIGIN": "https://feature-google-auth-rbac.merdd.pages.dev",
+        "MERDD_OWNER_EMAIL": "owner@example.test",
+    })
+    result = subprocess.run(
+        [sys.executable, str(PATCHER), str(public)],
+        cwd=ROOT,
+        env=staging_env,
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        raise SystemExit(result.returncode)
+    config = (public / "config.js").read_text(encoding="utf-8")
+    wrangler = (public.parent / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8")
+    for required in [
+        'googleClientId: "staging-client-id.apps.googleusercontent.com"',
+        'syncBaseUrl: "https://merdd-auth-staging.david35ij.workers.dev"',
+    ]:
+        if required not in config:
+            raise SystemExit(f"Staging frontend configuration missing: {required}")
+    for required in [
+        'MERDD_ALLOWED_ORIGIN = "https://feature-google-auth-rbac.merdd.pages.dev"',
+        'GOOGLE_CLIENT_ID = "staging-client-id.apps.googleusercontent.com"',
+        'MERDD_OWNER_EMAIL = "owner@example.test"',
+    ]:
+        if required not in wrangler:
+            raise SystemExit(f"Staging Worker configuration missing: {required}")
 
 print("v10 authentication patch integration passed: account client, avatars, Worker modules, config and JavaScript syntax.")
