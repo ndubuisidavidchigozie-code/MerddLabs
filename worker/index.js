@@ -1,5 +1,6 @@
 import { LabRoom } from "./lab-room.js";
 import { verifyGoogleIdToken, IdentityError } from "./identity.js";
+import { hashAccountPassword, validateAccountPassword } from "./password.js";
 
 export { LabRoom };
 
@@ -145,10 +146,11 @@ async function sessionKey(env) {
   return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-async function issueSessionToken(env, user = null) {
+async function issueSessionToken(env, user = null, administrator = false) {
   const issuedAt = Math.floor(Date.now() / 1000);
-  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", iat: issuedAt, exp: issuedAt + SESSION_TTL_SECONDS };
+  const claims = { iss: SESSION_ISSUER, aud: "merdd-labs-app", iat: issuedAt, exp: issuedAt + (administrator ? 10 * 60 : SESSION_TTL_SECONDS) };
   if (user && typeof user.id === "string") claims.sub = user.id;
+  if (administrator) claims.admin = true;
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify(claims)));
   const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), new TextEncoder().encode(payload));
   return { token: payload + "." + base64UrlEncode(new Uint8Array(signature)), expiresAt: claims.exp };
@@ -216,6 +218,13 @@ async function currentUser(env, token) {
   }
 }
 
+async function currentAdminUser(env, token) {
+  const claims = await verifySessionToken(token, env);
+  if (!claims || claims.admin !== true || typeof claims.sub !== "string") return null;
+  const user = await currentUser(env, token);
+  return user && user.role === "ADMINISTRATOR" ? user : null;
+}
+
 function identityHeaders(user) {
   return { "X-Merdd-User-Id": user.id, "X-Merdd-User-Role": user.role };
 }
@@ -228,7 +237,7 @@ export default {
     if (!decision.ok) return jsonResponse({ error: "origin_not_allowed" }, 403);
 
     if (request.method === "OPTIONS") {
-      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email"].includes(url.pathname)) {
+      if (!decision.allowOrigin || !["/api/health", "/api/access", "/api/session", "/api/records", "/api/records/batch", "/api/live", "/api/access/session", "/api/auth/google", "/api/auth/password", "/api/admin/authenticate", "/api/admin/users", "/api/admin/audit", "/api/admin/blocked", "/api/admin/avatar", "/api/admin/block-email"].includes(url.pathname)) {
         return jsonResponse({ error: "origin_not_allowed" }, 403);
       }
       const headers = securityHeaders(new Headers({
@@ -317,12 +326,23 @@ export default {
             requiresAdministratorVerification: !!ownerEmail && identity.email === ownerEmail
           }, 428, decision.allowOrigin);
         }
+        if (!validateAccountPassword(body.accountPassword) || body.accountPassword !== body.accountPasswordConfirm) {
+          return jsonResponse({ error: "invalid_account_password" }, 400, decision.allowOrigin);
+        }
+        const accountPasswordCredential = await hashAccountPassword(body.accountPassword);
+        let adminPasswordCredential = null;
+        if (identity.email === (typeof env.MERDD_OWNER_EMAIL === "string" ? env.MERDD_OWNER_EMAIL.trim().toLowerCase() : "")) {
+          if (!validateAccountPassword(body.adminPassword) || body.adminPassword !== body.adminPasswordConfirm) {
+            return jsonResponse({ error: "invalid_administrator_password" }, 400, decision.allowOrigin);
+          }
+          adminPasswordCredential = await hashAccountPassword(body.adminPassword);
+        }
         const registerResponse = await roomRequest(env, "/internal/identity/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             identity, displayName: body.displayName, avatarId: body.avatarId,
-            bootstrapCode: body.bootstrapCode
+            bootstrapCode: body.bootstrapCode, accountPasswordCredential, adminPasswordCredential
           })
         });
         const registered = await registerResponse.json();
@@ -331,6 +351,50 @@ export default {
         return jsonResponse({ ok: true, user: registered.user, token: session.token, expiresAt: session.expiresAt, existing: !!registered.existing }, 200, decision.allowOrigin);
       } catch (error) {
         if (error instanceof IdentityError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/auth/password") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      try {
+        const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 4096)));
+        if (typeof body.email !== "string" || body.email.length > 254 || typeof body.password !== "string" || body.password.length > 128) return jsonResponse({ error: "invalid_credentials" }, 401, decision.allowOrigin);
+        const ipHash = await hashClientIp(request, env);
+        const response = await roomRequest(env, "/internal/identity/password-login", {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
+          body: JSON.stringify({ email: body.email, password: body.password })
+        });
+        const result = await response.json();
+        if (!response.ok) return jsonResponse({ error: result.error || "invalid_credentials" }, response.status, decision.allowOrigin,
+          response.headers.get("Retry-After") ? { "Retry-After": response.headers.get("Retry-After") } : {});
+        const session = await issueSessionToken(env, result.user);
+        return jsonResponse({ ok: true, user: result.user, token: session.token, expiresAt: session.expiresAt }, 200, decision.allowOrigin);
+      } catch (error) {
+        if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
+        return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/admin/authenticate") {
+      if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "POST, OPTIONS" });
+      if (!isJsonRequest(request)) return jsonResponse({ error: "unsupported_media_type" }, 415, decision.allowOrigin);
+      const token = bearerToken(request.headers.get("Authorization"));
+      const user = await currentUser(env, token);
+      if (!user || user.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403, decision.allowOrigin);
+      try {
+        const body = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await readBoundedBody(request, 2048)));
+        if (typeof body.password !== "string" || body.password.length > 128) return jsonResponse({ error: "invalid_credentials" }, 401, decision.allowOrigin);
+        const response = await roomRequest(env, "/internal/identity/verify-admin-password", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: user.id, password: body.password })
+        });
+        if (!response.ok) return jsonResponse({ error: "invalid_credentials" }, response.status, decision.allowOrigin);
+        const adminSession = await issueSessionToken(env, user, true);
+        return jsonResponse({ ok: true, token: adminSession.token, expiresAt: adminSession.expiresAt }, 200, decision.allowOrigin);
+      } catch (error) {
         if (error instanceof HttpError) return jsonResponse({ error: error.code }, error.status, decision.allowOrigin);
         return jsonResponse({ error: "authentication_unavailable" }, 503, decision.allowOrigin);
       }
@@ -346,7 +410,7 @@ export default {
 
     if (url.pathname === "/api/admin/avatar") {
       if (request.method !== "POST") return jsonResponse({ error:"method_not_allowed" },405,decision.allowOrigin,{Allow:"POST, OPTIONS"});
-      const actor = await currentUser(env,bearerToken(request.headers.get("Authorization")));
+      const actor = await currentAdminUser(env,bearerToken(request.headers.get("Authorization")));
       if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({error:"administrator_required"},403,decision.allowOrigin);
       try {
         const bytes = await readBoundedBody(request,600 * 1024);
@@ -363,7 +427,7 @@ export default {
 
     if (url.pathname === "/api/admin/block-email") {
       if (request.method !== "POST") return jsonResponse({error:"method_not_allowed"},405,decision.allowOrigin,{Allow:"POST, OPTIONS"});
-      const actor = await currentUser(env,bearerToken(request.headers.get("Authorization")));
+      const actor = await currentAdminUser(env,bearerToken(request.headers.get("Authorization")));
       if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({error:"administrator_required"},403,decision.allowOrigin);
       try {
         const bytes = await readBoundedBody(request,4096);
@@ -380,7 +444,7 @@ export default {
 
     if (url.pathname === "/api/admin/blocked") {
       if (request.method !== "GET") return jsonResponse({error:"method_not_allowed"},405,decision.allowOrigin,{Allow:"GET, OPTIONS"});
-      const actor = await currentUser(env,bearerToken(request.headers.get("Authorization")));
+      const actor = await currentAdminUser(env,bearerToken(request.headers.get("Authorization")));
       if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({error:"administrator_required"},403,decision.allowOrigin);
       const response = await roomRequest(env,"/internal/identity/blocked");
       return withCorsAndSecurity(response,decision.allowOrigin);
@@ -388,7 +452,7 @@ export default {
 
     if (url.pathname === "/api/admin/users" || url.pathname === "/api/admin/audit") {
       if (request.method !== "GET" && request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405, decision.allowOrigin, { Allow: "GET, POST, OPTIONS" });
-      const actor = await currentUser(env, bearerToken(request.headers.get("Authorization")));
+      const actor = await currentAdminUser(env, bearerToken(request.headers.get("Authorization")));
       if (!actor || actor.role !== "ADMINISTRATOR") return jsonResponse({ error: "administrator_required" }, 403, decision.allowOrigin);
       try {
         if (url.pathname === "/api/admin/audit") {
