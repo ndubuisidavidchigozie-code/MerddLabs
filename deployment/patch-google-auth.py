@@ -172,5 +172,13 @@ config_text = config.read_text(encoding="utf-8")
 config_text = config_text.replace('syncBaseUrl: ""', 'syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"')
 config.write_text(config_text, encoding="utf-8")
 
-print("Google account onboarding, account-bound local profiles, avatar sheet, and Cloudflare auth Worker installed.")
-print("Google account onboarding, account-bound local profiles, and avatar sheet installed.")
+# Include the exact deployment/security checklist with the patched release so
+# operators know which values are public variables and which must stay secrets.
+setup_guide = repo_root / "deployment" / "GOOGLE-AUTH-RBAC-SETUP.md"
+if not setup_guide.is_file():
+    raise SystemExit(f"Authentication deployment guide is missing: {setup_guide}")
+(cloudflare / "GOOGLE-AUTH-RBAC-SETUP.md").write_text(
+    setup_guide.read_text(encoding="utf-8"), encoding="utf-8"
+)
+
+print("Google account onboarding, account-bound local profiles, avatar sheet, Worker modules, and deployment guide installed.")
