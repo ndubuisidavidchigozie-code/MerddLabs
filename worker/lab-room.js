@@ -564,7 +564,8 @@ class LabRoom extends DurableObject {
           return jsonResponse({ error: "rate_limited" }, 429, { "Retry-After": String(retryAfter) });
         }
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-        const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE email=? COLLATE NOCASE", email).toArray()[0];
+        let row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE email=? COLLATE NOCASE", email).toArray()[0];
+        row = restoreExpiredSuspension(this.ctx.storage.sql, row);
         const credential = row && credentialFromRow(row, "account");
         const valid = !!row && row.state === "ACTIVE" && !!row.account_password_hash && await verifyAccountPassword(body.password, credential);
         this.ctx.storage.sql.exec("INSERT INTO password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
@@ -670,7 +671,7 @@ class LabRoom extends DurableObject {
         const allowed = new Set(["PROMOTE_ADMIN","REVOKE_ADMIN","SUSPEND_ACCOUNT","RESTORE_ACCOUNT","CHANGE_AVATAR","CHANGE_DISPLAY_NAME","DELETE_AND_BAN"]);
         if (!allowed.has(action)) throw new RoomError(400, "invalid_admin_action");
         if (target.is_owner && ["REVOKE_ADMIN","SUSPEND_ACCOUNT","DELETE_AND_BAN"].includes(action)) throw new RoomError(403, "owner_account_protected");
-        if (action === "DELETE_AND_BAN" && target.role === "ADMINISTRATOR") {
+        if (["DELETE_AND_BAN","SUSPEND_ACCOUNT"].includes(action) && target.role === "ADMINISTRATOR" && target.state === "ACTIVE") {
           const count = this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM merdd_users WHERE role='ADMINISTRATOR' AND state='ACTIVE'").toArray()[0].n;
           if (Number(count) <= 1) throw new RoomError(409, "last_active_administrator");
         }
@@ -729,7 +730,8 @@ class LabRoom extends DurableObject {
 
     if (url.pathname === "/internal/identity/list" && request.method === "GET") {
       const rows = this.ctx.storage.sql.exec("SELECT * FROM merdd_users ORDER BY created_at ASC LIMIT 500").toArray();
-      return jsonResponse({ users: rows.map(row => this.publicUser(row)) }, 200);
+      const users = rows.map(row => this.publicUser(restoreExpiredSuspension(this.ctx.storage.sql, row)));
+      return jsonResponse({ users }, 200);
     }
     if (url.pathname === "/internal/identity/blocked" && request.method === "GET") {
       const rows = this.ctx.storage.sql.exec("SELECT email,reason,banned_by,created_at FROM merdd_banned_identities ORDER BY created_at DESC LIMIT 500").toArray();
