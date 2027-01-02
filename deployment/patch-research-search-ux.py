@@ -90,7 +90,7 @@ module = r'''(function () {
         evidence:evidence, abstractEvidence:abstractEvidence, references:references,
         abstract:abstract, score:matched.length, matchedTerms:matched,
         fullTextAvailable:hasFullText, contentTruncated:!!item.contentTruncated,
-        fullText:content, titleText:text(item.title || 'Untitled library record')
+        titleText:text(item.title || 'Untitled library record')
       };
     }).filter(Boolean).sort(function (a, b) { return b.score - a.score || a.title.localeCompare(b.title); }).slice(0, 8);
   }
