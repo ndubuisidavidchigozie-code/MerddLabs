@@ -280,6 +280,7 @@ export class LabRoom extends DurableObject {
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_hash TEXT NOT NULL DEFAULT ''"); } catch (error) { /* existing column */ }
     try { this.ctx.storage.sql.exec("ALTER TABLE merdd_users ADD COLUMN admin_password_iterations INTEGER NOT NULL DEFAULT 0"); } catch (error) { /* existing column */ }
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS admin_password_attempts (client_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL)");
   }
 
   async fetch(request) {
@@ -428,7 +429,7 @@ export class LabRoom extends DurableObject {
         const clientHash = request.headers.get("X-Merdd-Client-IP-Hash") || "unknown";
         if (!/^[a-f0-9]{64}$/.test(clientHash)) throw new RoomError(400, "invalid_request");
         const now = Date.now();
-        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM password_attempts WHERE client_hash=?", clientHash).toArray()[0];
+        const prior = this.ctx.storage.sql.exec("SELECT window_started_at,attempts FROM admin_password_attempts WHERE client_hash=?", clientHash).toArray()[0];
         const sameWindow = prior && now - Number(prior.window_started_at) < ACCESS_WINDOW_MS;
         const attempts = sameWindow ? Number(prior.attempts) : 0;
         if (attempts >= MAX_ACCESS_ATTEMPTS) {
@@ -438,9 +439,9 @@ export class LabRoom extends DurableObject {
         const row = this.ctx.storage.sql.exec("SELECT * FROM merdd_users WHERE id=?", body.userId || "").toArray()[0];
         const valid = !!row && row.state === "ACTIVE" && row.role === "ADMINISTRATOR" && !!row.admin_password_hash
           && await verifyAccountPassword(body.password, { salt: row.admin_password_salt, hash: row.admin_password_hash, iterations: row.admin_password_iterations, algorithm: "PBKDF2-SHA256" });
-        this.ctx.storage.sql.exec("INSERT INTO password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
+        this.ctx.storage.sql.exec("INSERT INTO admin_password_attempts(client_hash,window_started_at,attempts) VALUES(?,?,?) ON CONFLICT(client_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts", clientHash, sameWindow ? Number(prior.window_started_at) : now, valid ? 0 : attempts + 1);
         if (!valid) return jsonResponse({ error: "invalid_credentials" }, 401);
-        this.ctx.storage.sql.exec("DELETE FROM password_attempts WHERE client_hash=?", clientHash);
+        this.ctx.storage.sql.exec("DELETE FROM admin_password_attempts WHERE client_hash=?", clientHash);
         return jsonResponse({ ok: true }, 200);
       } catch (error) {
         if (error instanceof RoomError) return jsonResponse({ error: error.code }, error.status);
