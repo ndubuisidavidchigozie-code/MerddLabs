@@ -230,4 +230,64 @@ if not personalization_patcher.is_file():
     raise SystemExit(f"Account-personalization patcher is missing: {personalization_patcher}")
 subprocess.run([sys.executable, str(personalization_patcher), str(public)], cwd=repo_root, check=True)
 
-print("Google authentication, account-bound storage, personalized authorship, and account UI installed.")
+# Final release guard: Merdd 1.0 has no question-based feature surface or shipped
+# question/practice modules. Keep source/archive material untouched; clean only
+# the extracted public build.
+retired_public_assets = [
+    "modules/quiz.js",
+    "modules/question-bank.js",
+    "modules/exam-board-practice.js",
+    "modules/practice-center.js",
+    "modules/mistake-bank.js",
+    "question-bank.css",
+    "practice.css",
+    "mistake-bank.css",
+    "data/exam-practice.json",
+    "data/merdd-quest-seed.json",
+]
+for relative in retired_public_assets:
+    target = public / relative
+    if target.is_file():
+        target.unlink()
+
+index_path = public / "index.html"
+index_text = index_path.read_text(encoding="utf-8")
+for relative in retired_public_assets:
+    asset = "./" + relative
+    index_text = re.sub(
+        r'<(?:script|link)\\b[^>]*(?:src|href)=["\\']' + re.escape(asset) + r'["\\'][^>]*>\\s*</script>|'
+        r'<link\\b[^>]*(?:src|href)=["\\']' + re.escape(asset) + r'["\\'][^>]*>',
+        "",
+        index_text,
+        flags=re.I,
+    )
+index_text = re.sub(
+    r'<button\\b[^>]*data-view=["\\'](?:quiz|practice|mistake-bank)["\\'][^>]*>.*?</button>',
+    "",
+    index_text,
+    flags=re.I | re.S,
+)
+index_path.write_text(index_text, encoding="utf-8")
+
+service_worker = public / "sw.js"
+if service_worker.is_file():
+    sw_text = service_worker.read_text(encoding="utf-8")
+    for relative in retired_public_assets:
+        sw_text = sw_text.replace('"./' + relative + '"', "")
+        sw_text = sw_text.replace("'" + "./" + relative + "'", "")
+    service_worker.write_text(sw_text, encoding="utf-8")
+
+# Fail closed after every transformation, not merely before the final build.
+for relative in retired_public_assets:
+    if (public / relative).exists():
+        raise SystemExit("Retired question-based asset remains in Merdd 1.0: " + relative)
+for relative in ["index.html", "app.js", "modules/home.js", "modules/error-boundaries.js", "sw.js"]:
+    text = (public / relative).read_text(encoding="utf-8").lower()
+    if any(term in text for term in [
+        "merdd quest", "question archive", "question bank manager",
+        "exam practice", 'data-view="quiz"', 'data-view="practice"',
+        "mistake bank", "practice centre", "practice center",
+    ]):
+        raise SystemExit("A retired question-based destination remains in " + relative)
+
+print("Google authentication, account-bound storage, personalized authorship, and question-free Merdd 1.0 build installed.")
