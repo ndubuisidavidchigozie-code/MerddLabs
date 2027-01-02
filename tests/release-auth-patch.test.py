@@ -92,6 +92,8 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         raise SystemExit("Published-paper delete button is not connected to its click handler")
     if "document.addEventListener('click',handleAdminPanelClick)" not in account_ui:
         raise SystemExit("Account administration buttons are not connected to their click handler")
+    if "path.indexOf('/api/admin/') === 0 || path === '/api/records'" not in account_ui:
+        raise SystemExit("Paper moderation does not require the administrator step-up token")
 
     release = public.parent
     expected = {
