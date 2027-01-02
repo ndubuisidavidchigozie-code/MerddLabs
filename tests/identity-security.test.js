@@ -152,7 +152,7 @@ test("promoted administrators must enroll a distinct admin password before step-
   assert.ok(room.includes("ADMIN_PASSWORD_ENROLLED"));
   assert.ok(room.includes("administrator_password_not_set"));
   assert.ok(worker.includes('url.pathname === "/api/admin/enroll-password"'));
-  assert.ok(accountClient.includes("newly promoted to administrator"));
+  assert.ok(accountClient.includes("no separate administrator password yet"));
   assert.ok(accountClient.includes("adminPassword"));
 });
 
