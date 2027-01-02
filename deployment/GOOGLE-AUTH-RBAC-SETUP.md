@@ -34,7 +34,7 @@ After extracting the current release archive, run:
 python deployment/patch-google-auth.py /path/to/extracted/merdd-phase4/public
 ```
 
-The patch installs the Google account onboarding module, copies the supplied 20-symbol avatar sheet, adds the public client ID, separates the shared passcode session from the Google account session, and binds local student data to stable account IDs. The existing David and Mercy Lab Duo artwork is not replaced.
+The patch installs the Google account onboarding module, generates a square-cell WebP sprite from the supplied 20-symbol sheet (preserving artwork proportions), adds the public client ID, separates the shared passcode session from the Google account session, and binds local student data to stable account IDs. The patch script requires Pillow (`python -m pip install Pillow`). The existing David and Mercy Lab Duo artwork is not replaced.
 
 ## Administrator account controls
 
