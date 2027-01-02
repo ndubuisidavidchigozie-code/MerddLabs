@@ -10,10 +10,9 @@ if not tools.exists() or not css.exists():
     raise SystemExit('Missing Tools module or calculator stylesheet')
 s = tools.read_text(encoding='utf-8')
 old = "return groups.map(function(group){return group.map(button).join('');}).join('');"
-new = "return groups.map(function(group){return '<div class=\\"calc-row calc-six\\">'+group.map(button).join('')+'</div>';}).join('');"
+new = """return groups.map(function(group){return '<div class="calc-row calc-six">'+group.map(button).join('')+'</div>';}).join('');"""
 if old not in s: raise SystemExit('Could not locate calculator keypad renderer')
 s = s.replace(old, new, 1)
-if n != 1: raise SystemExit('Could not locate calculator keypad renderer')
 start = s.index('  M.views.tools=function(){')
 end = s.index("  actions['tools-tab']=", start)
 replacement = r'''  M.views.tools=function(){
