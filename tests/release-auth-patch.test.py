@@ -77,6 +77,18 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         print(personalization.stderr, file=sys.stderr)
         raise SystemExit(personalization.returncode)
 
+    games = (public / "modules" / "games.js").read_text(encoding="utf-8")
+    if re.search(r"quiz|question|periodic-start|periodic-answer|periodic-next|formula match|M\\.periodicGame|M\\.formulaGame|M\\.gameMode", games, re.I):
+        raise SystemExit("Periodic-table quiz or formula game remains in Merdd 1.0")
+    if "M.views.play = periodicExplorerView" not in games:
+        raise SystemExit("Periodic-table reference explorer is not the only Play route")
+    for retired in [
+        "modules/periodic-challenges.js",
+        "modules/periodic-challenge-interactions.js",
+        "periodic-challenges.css",
+    ]:
+        if (public / retired).exists():
+            raise SystemExit("Retired periodic quiz asset remains: " + retired)
     atlas = (public / "modules" / "maps.js").read_text(encoding="utf-8")
     if re.search(r"quiz|question|nigeriaAtlasPractice|atlasQuiz|challenge|practice", atlas, re.I):
         raise SystemExit("Question-based Atlas feature remains in the Merdd 1.0 build")
