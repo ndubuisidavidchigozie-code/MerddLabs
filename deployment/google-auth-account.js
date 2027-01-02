@@ -11,6 +11,7 @@
   var pendingCredential = '';
   var selectedAvatar = 'knight';
   var activeUser = null;
+  var adminToken = '';
   var stylesAdded = false;
   var avatars = [
     ['knight','Chess Knight'],['owl','Owl'],['eagle','Eagle'],['star','Star'],
@@ -116,7 +117,11 @@
       idToken:pendingCredential, nonce:nonce,
       displayName:profile && profile.displayName || '',
       avatarId:profile && profile.avatarId || '',
-      bootstrapCode:profile && profile.bootstrapCode || ''
+      bootstrapCode:profile && profile.bootstrapCode || '',
+      accountPassword:profile && profile.accountPassword || '',
+      accountPasswordConfirm:profile && profile.accountPasswordConfirm || '',
+      adminPassword:profile && profile.adminPassword || '',
+      adminPasswordConfirm:profile && profile.adminPasswordConfirm || ''
     }).then(function (result) {
       if (result.response.status === 428 && result.payload && result.payload.error === 'registration_required') {
         showRegistration(result.payload.email, !!result.payload.requiresAdministratorVerification);
@@ -156,6 +161,9 @@
       '<div><label class="field-label" for="account-display-name">Unique display name</label><input class="field" id="account-display-name" name="displayName" minlength="2" maxlength="32" autocomplete="nickname" required placeholder="Choose a display name"></div>' +
       '<div><label class="field-label">Choose your avatar</label><div class="account-avatar-grid">' + renderAvatarOptions() + '</div></div>' +
       (needsAdminProof ? '<div><label class="field-label" for="account-bootstrap-code">Administrator verification code</label><input class="field" id="account-bootstrap-code" name="bootstrapCode" type="password" maxlength="128" autocomplete="off" required></div>' : '') +
+      '<div><label class="field-label" for="account-password">Merdd account password (at least 12 characters)</label><input class="field" id="account-password" name="accountPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>' +
+      '<div><label class="field-label" for="account-password-confirm">Confirm Merdd account password</label><input class="field" id="account-password-confirm" name="accountPasswordConfirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>' +
+      (needsAdminProof ? '<div><label class="field-label" for="admin-password">Separate administrator password (at least 12 characters)</label><input class="field" id="admin-password" name="adminPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div><div><label class="field-label" for="admin-password-confirm">Confirm administrator password</label><input class="field" id="admin-password-confirm" name="adminPasswordConfirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>' : '') +
       '<p id="account-error" class="account-error" role="alert" aria-live="polite"></p>' +
       '<button class="btn-primary" type="submit">Create account</button></form>' +
       '<p class="access-footnote">New accounts are registered as students by default. Administrator access is assigned only by the server.</p>'
@@ -174,10 +182,16 @@
       event.preventDefault();
       var displayName = String(form.elements.displayName.value || '').trim();
       var bootstrapCode = form.elements.bootstrapCode ? String(form.elements.bootstrapCode.value || '') : '';
+      var accountPassword = String(form.elements.accountPassword.value || '');
+      var accountPasswordConfirm = String(form.elements.accountPasswordConfirm.value || '');
+      var adminPassword = form.elements.adminPassword ? String(form.elements.adminPassword.value || '') : '';
+      var adminPasswordConfirm = form.elements.adminPasswordConfirm ? String(form.elements.adminPasswordConfirm.value || '') : '';
       if (displayName.length < 2 || displayName.length > 32) { showError('Display names must contain 2–32 characters.'); return; }
+      if (accountPassword.length < 12 || accountPassword.length > 128 || accountPassword !== accountPasswordConfirm) { showError('Use a password of at least 12 characters and confirm it correctly.'); return; }
+      if (needsAdminProof && (adminPassword.length < 12 || adminPassword.length > 128 || adminPassword !== adminPasswordConfirm || adminPassword === accountPassword)) { showError('Create a separate administrator password of at least 12 characters and confirm it. It must differ from your account password.'); return; }
       var button = form.querySelector('button[type=submit]');
       button.disabled = true; button.textContent = 'Creating account…';
-      submitIdentity({displayName:displayName, avatarId:selectedAvatar, bootstrapCode:bootstrapCode})
+      submitIdentity({displayName:displayName, avatarId:selectedAvatar, bootstrapCode:bootstrapCode, accountPassword:accountPassword, accountPasswordConfirm:accountPasswordConfirm, adminPassword:adminPassword, adminPasswordConfirm:adminPasswordConfirm})
         .finally(function () { if (button.isConnected) { button.disabled = false; button.textContent = 'Create account'; } });
     });
   }
@@ -187,12 +201,32 @@
       '<p class="eyebrow">GOOGLE ACCOUNT</p><h1>Sign in to Merdd</h1>' +
       '<p class="muted access-copy">The shared workspace passcode is accepted. Sign in with your Google account to open your own student or administrator account.</p>' +
       '<div id="google-signin-slot" class="account-google-slot"></div>' +
+      '<div class="account-register"><p class="eyebrow">OR USE YOUR MERDD PASSWORD</p><form id="merdd-password-login" class="account-register"><div><label class="field-label" for="merdd-login-email">Google account email</label><input class="field" id="merdd-login-email" type="email" autocomplete="username" required maxlength="254"></div><div><label class="field-label" for="merdd-login-password">Merdd account password</label><input class="field" id="merdd-login-password" type="password" autocomplete="current-password" required maxlength="128"></div><button class="btn-primary" type="submit">Sign in with password</button></form></div>' +
       '<p id="account-error" class="account-error" role="alert" aria-live="polite">' + escapeHtml(message || '') + '</p>' +
       '<p class="access-footnote">Your Google identity is verified by Merdd’s server. Student accounts cannot grant themselves administrator access.</p>' +
       '<button class="profile-logout" type="button" id="account-lock">Lock and return to passcode</button>'
     );
     var lock = document.getElementById('account-lock');
     lock.addEventListener('click', function () { if (M.Access && M.Access.lock) M.Access.lock(); });
+    var passwordForm = document.getElementById('merdd-password-login');
+    passwordForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var email = String(document.getElementById('merdd-login-email').value || '').trim();
+      var password = String(document.getElementById('merdd-login-password').value || '');
+      var button = passwordForm.querySelector('button[type=submit]');
+      button.disabled = true; button.textContent = 'Signing in…';
+      window.fetch(endpoint + '/api/auth/password', {
+        method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email:email,password:password})
+      }).then(async function (response) {
+        var payload = null; try { payload = await response.json(); } catch (error) {}
+        if (!response.ok) throw new Error(payload && payload.error || 'invalid_credentials');
+        saveSession(payload);
+      }).catch(function (error) {
+        showError(error.message === 'rate_limited' ? 'Too many attempts. Wait before trying again.' : 'Email or password is incorrect.');
+      }).finally(function () { if (button.isConnected) { button.disabled = false; button.textContent = 'Sign in with password'; } });
+    });
     if (!clientId) { showError('Google sign-in is not configured on this release.'); return; }
     loadGoogleIdentity();
   }
@@ -229,7 +263,7 @@
     }
   }
   function api(path, options) {
-    var token = storageRead(TOKEN_KEY);
+    var token = path.indexOf('/admin/') === 0 && adminToken ? adminToken : storageRead(TOKEN_KEY);
     var opts = options || {};
     opts.headers = Object.assign({'Authorization':'Bearer ' + token}, opts.headers || {});
     return window.fetch(endpoint + path, opts).then(async function (response) {
@@ -257,6 +291,21 @@
   }
   function showAdminPanel() {
     if (!activeUser || activeUser.role !== 'ADMINISTRATOR') return;
+    if (!adminToken) {
+      var adminPassword = window.prompt('Enter your separate administrator password. This verification lasts 10 minutes.');
+      if (adminPassword === null) return;
+      window.fetch(endpoint + '/api/admin/authenticate', {
+        method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer ' + storageRead(TOKEN_KEY)},
+        body:JSON.stringify({password:adminPassword})
+      }).then(async function (response) {
+        var payload = null; try { payload = await response.json(); } catch (error) {}
+        if (!response.ok) throw new Error(payload && payload.error || 'administrator_authentication_failed');
+        adminToken = payload.token || '';
+        showAdminPanel();
+      }).catch(function () { window.alert('Administrator password was not accepted.'); });
+      return;
+    }
     addStyles();
     var old = document.getElementById('merdd-admin-screen'); if (old) old.remove();
     var screen = document.createElement('section');
@@ -274,7 +323,7 @@
       '<p class="account-admin-note">The owner account cannot be deleted. Removing an administrator is blocked if it would leave Merdd without an active administrator. Deletion and bans are recorded in the audit log.</p>' +
       '</div>';
     document.body.appendChild(screen);
-    document.getElementById('merdd-admin-close').addEventListener('click', function () { screen.remove(); });
+    document.getElementById('merdd-admin-close').addEventListener('click', function () { adminToken = ''; screen.remove(); });
     document.getElementById('merdd-admin-refresh').addEventListener('click', loadAdminData);
     document.getElementById('merdd-admin-upload').addEventListener('click', function () { document.getElementById('merdd-admin-file').click(); });
     document.getElementById('merdd-admin-file').addEventListener('change', handleAdminImageUpload);
