@@ -402,7 +402,7 @@ export default {
           method: "POST", headers: { "Content-Type": "application/json", "X-Merdd-Client-IP-Hash": ipHash },
           body: JSON.stringify({
             nonceHash, identity: { googleSub: identity.googleSub, email: identity.email },
-            credentialType: body.credentialType, credential,
+            credentialType: body.credentialType, credential, newPassword: body.newPassword,
             currentAccountPassword: body.currentAccountPassword || ""
           })
         });
