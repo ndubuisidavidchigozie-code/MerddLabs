@@ -88,6 +88,21 @@ with tempfile.TemporaryDirectory(prefix="merdd-v10-auth-") as temp:
         if not destination.is_file() or destination.read_bytes() != source.read_bytes():
             raise SystemExit(f"Worker module missing or stale after patch: {destination.name}")
 
+    # Merdd 1.0 contains no question-based destination or public question-bank assets.
+    retired_question_assets = [
+        "modules/quiz.js", "modules/question-bank.js", "modules/exam-board-practice.js",
+        "modules/practice-center.js", "modules/mistake-bank.js",
+        "question-bank.css", "practice.css", "mistake-bank.css",
+        "data/exam-practice.json", "data/merdd-quest-seed.json",
+    ]
+    for rel in retired_question_assets:
+        if (public / rel).exists():
+            raise SystemExit("Retired question-based asset remains in Merdd 1.0: " + rel)
+    for rel in ["index.html", "app.js", "modules/home.js", "modules/error-boundaries.js", "sw.js"]:
+        source = (public / rel).read_text(encoding="utf-8").lower()
+        if any(term in source for term in ["merdd quest", "question archive", "question bank manager", "exam practice", 'data-view="quiz"']):
+            raise SystemExit("A retired question-based destination remains in " + rel)
+
     config = (public / "config.js").read_text(encoding="utf-8")
     if 'syncBaseUrl: "https://merdd-lab-sync.david35ij.workers.dev"' not in config:
         raise SystemExit("The v10 frontend is not configured for the auth/sync Worker")
